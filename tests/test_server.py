@@ -339,3 +339,9 @@ def test_seen_needs_key_and_origin(tmp_path):
         c.cookies.set("mc_key", key)
         assert c.post("/api/seen").status_code == 403
         assert c.post("/api/seen", headers=ORIGIN).json() == {"ok": True}
+
+
+def test_page_and_static_revalidate(tmp_path):
+    with served(tmp_path) as (c, key, _, _h):
+        for path in ("/", "/static/app.js"):
+            assert c.get(path, params={"key": key}).headers["cache-control"] == "no-cache"

@@ -145,6 +145,8 @@ def create_app(
             resp = await call_next(request)
         if from_query:
             resp.set_cookie("mc_key", key, httponly=True, samesite="strict")
+        # Revalidate every time (a cheap 304 when unchanged), so an update shows on the next reload.
+        resp.headers.setdefault("Cache-Control", "no-cache")
         return resp
 
     @app.get("/")
