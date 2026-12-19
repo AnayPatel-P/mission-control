@@ -6,7 +6,7 @@ The **Story** button opens every step with its explanation in one list. Click a 
 
 The **Projects** button lists every git repo in your code folder and lets you read any file in it, read-only. It only shows files git tracks, so ignored files like `.env` never appear, and file contents go through the same secret masking.
 
-![Mission Control replaying an edit, with the robot's note in the corner](docs/screenshots/mission-control.png)
+![Mission Control replaying an edit, with Bevo explaining it and the Story panel open](docs/screenshots/mission-control.png)
 
 ## Install
 
