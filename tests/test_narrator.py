@@ -165,3 +165,52 @@ async def test_caps_long_text():
     await c.aclose()
     t = out[0]["text"]
     assert len(t) <= 221 and t.endswith("word…")
+
+
+async def test_auto_falls_back_to_claude_cli(monkeypatch):
+    import mission_control.narrator as nm
+    asked = []
+
+    async def fake_claude(self, user):
+        asked.append((self.model, user))
+        return "Ran the tests. That checks nothing broke."
+
+    monkeypatch.setattr(nm, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(nm.Narrator, "_claude", fake_claude)
+    ollama_calls = []
+
+    async def handler(req):
+        ollama_calls.append(req)
+        raise httpx.ConnectError("down")
+
+    n, out, c = make(handler, backend="auto", model="qwen3-coder:30b")
+    bash = {"type": "bash", "session_id": "s1", "agent_id": "main", "tool_use_id": "b1",
+            "command": "uv run pytest -q", "note": ""}
+    await run(n, [bash])
+    await run(n, [ev(2)])
+    await c.aclose()
+    assert len(ollama_calls) == 1  # never retries Ollama once it switched
+    assert [m for m, _ in asked] == ["haiku", "haiku"]
+    assert "terminal command" in asked[0][1] and "uv run pytest -q" in asked[0][1]
+    assert out[0]["text"] == "Ran the tests. That checks nothing broke." and out[0]["tool_use_id"] == "b1"
+
+
+async def test_step_message_names_the_tool():
+    from mission_control.narrator import _user_message
+    msg = _user_message({"type": "step", "tool": "Grep", "detail": "def main", "note": "Finding it"})
+    assert "searched the code" in msg and "def main" in msg and "Finding it" in msg
+
+
+async def test_note_fallback_is_trimmed():
+    async def handler(req):
+        raise httpx.ConnectError("down")
+
+    n, out, c = make(handler, backend="ollama")
+    await run(n, [ev(1, note="One. Two. Three. Four.")])
+    await c.aclose()
+    assert out[0]["text"] == "One. Two."
+
+
+def test_trim_strips_markdown_and_numbering():
+    from mission_control.narrator import _trim
+    assert _trim("1. **Ran** the `tests`.\n2. Checks nothing broke. Extra.") == "Ran the tests. Checks nothing broke."

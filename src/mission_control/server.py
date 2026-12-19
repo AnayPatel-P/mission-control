@@ -110,6 +110,8 @@ def create_app(
             if src:
                 merged["note"], merged["kind"] = src.get("note"), src.get("kind")
             narrator.submit(merged)
+        elif ev["type"] in ("bash", "step") and tid and state["live"]:
+            narrator.submit(ev)
 
     watcher = Watcher(projects, on_event)
 

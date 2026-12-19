@@ -30,6 +30,7 @@
     <section class="ed" aria-label="Editor">
       <div class="why">
         <p class="note" id="note"></p>
+        <button type="button" class="log-btn" id="log-btn" aria-expanded="false" aria-controls="log">Story</button>
         <div class="mode" role="group" aria-label="View">
           <button type="button" id="mode-typing" aria-pressed="true">Typing</button>
           <button type="button" id="mode-diff" aria-pressed="false">Diff</button>
@@ -54,29 +55,43 @@
 
         <div class="corner">
           <p class="bubble off" id="bubble" role="status"></p>
-          <svg class="robot" id="robot" data-state="idle" width="58" height="70" viewBox="0 0 58 70" role="img" aria-label="Robot narrator">
-            <line x1="29" y1="2" x2="29" y2="12" stroke="#8b949e" stroke-width="2"/>
-            <circle class="antenna" cx="29" cy="3" r="3" fill="#f78166"/>
-            <rect x="6" y="12" width="46" height="36" rx="10" fill="#e6edf3"/>
-            <rect x="11" y="17" width="36" height="24" rx="6" fill="#0d1117"/>
-            <g class="eyes"><rect x="17" y="24" width="7" height="9" rx="3" fill="#58a6ff"/><rect x="34" y="24" width="7" height="9" rx="3" fill="#58a6ff"/></g>
-            <g class="squint"><rect x="16" y="28" width="9" height="2" rx="1" fill="#58a6ff"/><rect x="33" y="28" width="9" height="2" rx="1" fill="#58a6ff"/></g>
-            <rect x="16" y="50" width="26" height="16" rx="6" fill="#c9d1d9"/>
+          <svg class="robot" id="robot" data-state="idle" width="88" height="66" viewBox="0 0 100 75" role="img" aria-label="Bevo the longhorn, your narrator">
+            <path d="M35 24 C22 23 9 17 3 5 C13 13 24 15 37 16 Z" fill="#f4ead8"/>
+            <path d="M65 24 C78 23 91 17 97 5 C87 13 76 15 63 16 Z" fill="#f4ead8"/>
+            <path d="M3 5 C5 9 8 12 11 14 L8 9 Z M97 5 C95 9 92 12 89 14 L92 9 Z" fill="#6e5a44"/>
+            <ellipse cx="29" cy="30" rx="8" ry="4" transform="rotate(-20 29 30)" fill="#9a4600"/>
+            <ellipse cx="71" cy="30" rx="8" ry="4" transform="rotate(20 71 30)" fill="#9a4600"/>
+            <path d="M34 17 Q50 10 66 17 Q73 35 64 53 Q50 63 36 53 Q27 35 34 17 Z" fill="#bf5700"/>
+            <path d="M46 15 Q50 13 54 15 L53 40 Q50 45 47 40 Z" fill="#fff7ec"/>
+            <ellipse cx="50" cy="55" rx="14" ry="10" fill="#f3d9c1"/>
+            <ellipse cx="45" cy="54" rx="2" ry="3" fill="#5a2a00"/>
+            <ellipse cx="55" cy="54" rx="2" ry="3" fill="#5a2a00"/>
+            <path class="mouth" d="M44 60 Q50 64 56 60" stroke="#5a2a00" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+            <g class="eyes"><ellipse cx="40" cy="33" rx="3.2" ry="4" fill="#1b0f05"/><ellipse cx="60" cy="33" rx="3.2" ry="4" fill="#1b0f05"/><circle cx="41" cy="31.5" r="1" fill="#fff"/><circle cx="61" cy="31.5" r="1" fill="#fff"/></g>
+            <g class="squint"><rect x="36" y="33" width="8" height="2" rx="1" fill="#1b0f05"/><rect x="56" y="33" width="8" height="2" rx="1" fill="#1b0f05"/></g>
           </svg>
         </div>
       </div>
     </section>
+
+    <aside class="log" id="log" aria-label="Every step, explained" hidden>
+      <div class="log-head">
+        <h2>Every step, explained</h2>
+        <button type="button" id="log-copy">Copy as text</button>
+      </div>
+      <ol id="log-list"></ol>
+    </aside>
   </main>
 
   <footer class="time">
     <button type="button" class="ctl" id="first" aria-label="First edit">⏮</button>
     <button type="button" class="ctl" id="play" aria-label="Replay from here">▶</button>
-    <div class="bar" id="bar" role="slider" tabindex="0" aria-label="Edit timeline"
+    <div class="bar" id="bar" role="slider" tabindex="0" aria-label="Step timeline"
       aria-valuemin="1" aria-valuemax="1" aria-valuenow="1">
       <div id="ticks"></div>
       <div class="playhead" id="playhead" hidden></div>
     </div>
-    <span class="pos" id="pos">edit 0 / 0</span>
+    <span class="pos" id="pos">step 0 / 0</span>
     <button type="button" class="live-chip" id="live" hidden></button>
   </footer>
 </div>

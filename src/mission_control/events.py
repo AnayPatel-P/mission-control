@@ -3,6 +3,9 @@ import json
 from .mask import mask_text
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
+# Look-around tools shown as steps on the timeline: tool name -> the input field that says what it looked at.
+STEP_TOOLS = {"Read": "file_path", "Grep": "pattern", "Glob": "pattern", "WebFetch": "url",
+              "WebSearch": "query", "Task": "description", "Agent": "description"}
 
 
 class LogParser:
@@ -89,6 +92,11 @@ class LogParser:
         if name == "Bash":
             ev = self._base("bash", tid, ts)
             ev.update(command=mask_text(inp.get("command") or ""), note=mask_text(note))
+            return ev
+        if name in STEP_TOOLS:
+            ev = self._base("step", tid, ts)
+            detail = str(inp.get(STEP_TOOLS[name]) or "")[:300]
+            ev.update(tool=name, detail=mask_text(detail), note=mask_text(note))
             return ev
         return None
 

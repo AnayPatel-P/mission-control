@@ -173,3 +173,16 @@ def test_long_error_is_cut_before_masking():
     t = time.perf_counter()
     ev = p.feed(line)[0]
     assert time.perf_counter() - t < 1 and len(ev["message"]) == 300
+
+
+def test_read_and_search_steps():
+    p = LogParser("s1", "main")
+    line = '{"type":"assistant","timestamp":"t","message":{"content":[' \
+        '{"type":"text","text":"Looking around"},' \
+        '{"type":"tool_use","id":"r1","name":"Read","input":{"file_path":"/p/a.py"}},' \
+        '{"type":"tool_use","id":"g1","name":"Grep","input":{"pattern":"def main","path":"/p"}},' \
+        '{"type":"tool_use","id":"x1","name":"TodoWrite","input":{"todos":[]}}]}}'
+    ev = p.feed(line)
+    assert [(e["type"], e["tool"], e["detail"]) for e in ev] == [
+        ("step", "Read", "/p/a.py"), ("step", "Grep", "def main")]
+    assert ev[0]["note"] == "Looking around" and ev[0]["tool_use_id"] == "r1"

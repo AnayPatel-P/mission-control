@@ -1,4 +1,4 @@
-// Robot narrator: the monitor-head robot in the corner and its speech bubble.
+// Narrator: Bevo the longhorn in the corner and his speech bubble.
 const robot = document.getElementById("robot");
 const bubble = document.getElementById("bubble");
 const SQUINT_MS = 2000;
@@ -29,5 +29,5 @@ export function say(text) {
     bubble.textContent = "";
     talking = false;
     if (robot.dataset.state === "talking") setRobotState("idle");
-  }, Math.max(4000, text.length * 60));
+  }, Math.max(8000, text.length * 80)); // long enough to actually read
 }

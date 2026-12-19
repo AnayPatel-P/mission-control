@@ -2,13 +2,16 @@
 // Vendored: highlight.js 11.12.0 (highlight.min.js + styles/github-dark.min.css from @highlightjs/cdn-assets).
 import { setRobotState, say } from "./robot.js";
 
-const BUDGET_MS = 3000;
+const BUDGET_MS = 10000; // longest a single edit may take to type
+const CATCH_UP_MS = 2500; // when edits pile up behind, type faster
+const DELETE_PAUSE_MS = 450; // removed lines show in red this long before they go
 const ACTIVE_MS = 120000;
 const MAX_NUDGE = 2000;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const $ = (id) => document.getElementById(id);
 
-// Context lines show at once; only added lines type. Every edit finishes within budgetMs.
+// Context lines show at once; only added lines type, at a human pace (20 ms a character)
+// for small edits, sped up so even a big file finishes within budgetMs.
 export function typingPlan(patchLines, budgetMs = BUDGET_MS) {
   const instant = [], typed = [];
   for (const l of patchLines) {
@@ -16,7 +19,11 @@ export function typingPlan(patchLines, budgetMs = BUDGET_MS) {
     else if (l[0] === " ") instant.push(l.slice(1));
   }
   const chars = typed.reduce((n, l) => n + l.length + 1, 0); // +1 for each newline
-  return { instant, typed, msPerChar: chars ? Math.min(30, budgetMs / chars) : 30 };
+  return { instant, typed, msPerChar: chars ? Math.min(25, Math.min(budgetMs, Math.max(1500, chars * 20)) / chars) : 25 };
+}
+
+function sleep(msDelay, tok) {
+  return new Promise((done) => setTimeout(done, S.token === tok ? msDelay : 0));
 }
 
 window.MC = { typingPlan, setRobotState, say };
@@ -208,6 +215,7 @@ function typeRows(rows, msPerChar, lang, tok) {
         }
       }
       if (i < rows.length) {
+        rows[i].row.hidden = false; // lines appear as they're typed, not as an empty skeleton
         if (!rows[i].src.contains(caret)) rows[i].src.append(caret);
         follow(rows[i].row);
         requestAnimationFrame(frame);
@@ -219,25 +227,37 @@ function typeRows(rows, msPerChar, lang, tok) {
   });
 }
 
-function renderEdit(it, animate, tok) {
+function renderEdit(it, animate, tok, budgetMs = BUDGET_MS) {
   codeOnScreen = true;
   const diff = S.mode === "diff";
   const lang = langOf(it.file);
-  const lines = buildLines(it).filter((l) => diff || l.t !== "-");
-  const frag = document.createDocumentFragment();
-  const instant = [], typed = [];
-  let firstChange = null;
   const typing = animate && !diff && !reduceMotion.matches;
+  // Typing mode shows removed lines too while animating: they flash red, then go, then the new lines type in.
+  const lines = buildLines(it).filter((l) => diff || typing || l.t !== "-");
+  const frag = document.createDocumentFragment();
+  const instant = [], blocks = []; // blocks: [{dels: [row], adds: [{row, src, s}]}] in file order
+  let firstChange = null, block = null;
   for (const l of lines) {
     const { row, src } = lineRow(l, diff);
+    if (l.t === "-" && !diff) row.classList.add("t-del", "doomed");
     frag.append(row);
-    if (!src) continue;
+    if (!src) { block = null; continue; }
     if (l.t !== " " && !firstChange) firstChange = row;
-    if (typing && l.t === "+") typed.push({ row, src, s: l.s });
-    else {
-      src.textContent = l.s;
-      instant.push({ src, s: l.s });
+    if (typing && l.t !== " ") {
+      if (!block || (l.t === "-" && block.adds.length)) blocks.push(block = { dels: [], adds: [] });
+      if (l.t === "-") {
+        src.textContent = l.s;
+        instant.push({ src, s: l.s });
+        block.dels.push(row);
+      } else {
+        row.hidden = true;
+        block.adds.push({ row, src, s: l.s });
+      }
+      continue;
     }
+    block = null;
+    src.textContent = l.s;
+    instant.push({ src, s: l.s });
   }
   const code = $("code");
   const maxNo = lines.reduce((m, l) => Math.max(m, l.n || 0), 0);
@@ -245,12 +265,23 @@ function renderEdit(it, animate, tok) {
   code.replaceChildren(frag);
   if (!lines.length) code.append(el("p", "msg", "This edit has no line changes."));
   highlightLater(instant, lang, tok);
-  if (!typed.length) {
+  if (!blocks.length) {
     if (firstChange) follow(firstChange);
     return Promise.resolve();
   }
-  const plan = typingPlan(lines.filter((l) => l.t !== "gap").map((l) => l.t + l.s));
-  return typeRows(typed, plan.msPerChar, lang, tok);
+  const plan = typingPlan(lines.filter((l) => l.t !== "gap").map((l) => l.t + l.s), budgetMs);
+  return (async () => {
+    for (const bl of blocks) {
+      if (S.token !== tok) return;
+      if (bl.dels.length) {
+        follow(bl.dels[0]);
+        await sleep(DELETE_PAUSE_MS, tok);
+        if (S.token !== tok) return;
+        for (const r of bl.dels) r.remove();
+      }
+      await typeRows(bl.adds, plan.msPerChar, lang, tok);
+    }
+  })();
 }
 
 function renderBash(it) {
@@ -260,24 +291,42 @@ function renderBash(it) {
   $("code").replaceChildren(row);
 }
 
+const STEP_LABEL = { Read: "Read", Grep: "Searched code for", Glob: "Listed files", WebFetch: "Opened", WebSearch: "Searched the web for", Task: "Asked a helper agent to", Agent: "Asked a helper agent to" };
+
+function stepLine(it) {
+  if (it.type === "bash") return `$ ${it.command.split("\n")[0]}`;
+  const d = it.tool === "Read" ? rel(it.detail) : it.detail;
+  return `${STEP_LABEL[it.tool] || it.tool} ${d}`.trim();
+}
+
+function itemLabel(it) {
+  if (it.type === "edit") return `${it.kind === "Write" ? "Wrote" : "Edited"} ${rel(it.file)}`;
+  return it.type === "bash" ? "Ran a command" : stepLine(it);
+}
+
 async function show(i, animate, tok, picked = false) {
   const it = S.items[i];
   if (!it) return;
-  if (it.type === "bash" && !picked && codeOnScreen) { // unless picked on the timeline: keep the last edit's code up, show the command above it
-    $("note").textContent = `$ ${it.command.split("\n")[0]}`;
+  if (it.type !== "edit" && !picked && codeOnScreen) { // unless picked on the timeline: keep the last edit's code up, show the step above it
+    $("note").textContent = stepLine(it);
     renderTimeline();
     const b = S.bubbles.get(it.tid);
     if (b) say(b.text);
     return;
   }
   $("note").textContent = it.note ? `✎ "${it.note}"` : "";
-  $("file").textContent = it.type === "edit" ? `${it.kind} · ${rel(it.file)}` : "Bash";
+  $("file").textContent = it.type === "edit" ? `${it.kind} · ${rel(it.file)}` : it.type === "bash" ? "Bash" : it.tool;
   renderTree();
   renderTimeline();
   const b = S.bubbles.get(it.tid);
   if (b) say(b.text);
   if (it.type === "bash") return renderBash(it);
-  await renderEdit(it, animate, tok);
+  if (it.type === "step") {
+    codeOnScreen = false;
+    return message(stepLine(it));
+  }
+  const behind = S.target - i; // live edits queued behind this one: type faster to catch up
+  await renderEdit(it, animate, tok, behind > 1 ? CATCH_UP_MS : BUDGET_MS);
 }
 
 // ---------- playback ----------
@@ -361,6 +410,7 @@ function ingest(ev, live) {
   const tid = ev.tool_use_id || "";
   if (ev.type === "bubble") {
     if (tid) S.bubbles.set(tid, ev);
+    if (live) renderLog();
     if (live) {
       const idx = S.items.findIndex((x) => x.tid === tid);
       if (idx >= 0 && idx <= S.cursor && (S.live || idx === S.cursor)) say(ev.text);
@@ -381,12 +431,14 @@ function ingest(ev, live) {
     if (live) setRobotState("squint");
     return false;
   }
-  if (ev.type !== "edit_result" && ev.type !== "bash") return false;
+  if (ev.type !== "edit_result" && ev.type !== "bash" && ev.type !== "step") return false;
   const key = ev.type + ":" + tid;
   if (tid && S.seen.has(key)) return false;
   S.seen.add(key);
   if (ev.type === "bash") {
     S.items.push({ type: "bash", tid, ts: t, note: ev.note, command: ev.command });
+  } else if (ev.type === "step") {
+    S.items.push({ type: "step", tid, ts: t, note: ev.note, tool: ev.tool, detail: ev.detail || "" });
   } else {
     const n = S.notes.get(tid) || {};
     S.items.push({
@@ -497,7 +549,7 @@ function renderTimeline() {
   if (ticks.childElementCount !== S.items.length) {
     ticks.replaceChildren();
     S.items.forEach((it, i) => {
-      const t = el("div", "tick" + (it.type === "bash" ? " b" : it.kind === "Write" ? " w" : ""));
+      const t = el("div", "tick" + (it.type === "bash" ? " b" : it.type === "step" ? " s" : it.kind === "Write" ? " w" : ""));
       t.style.left = tickPos(i) + "%";
       ticks.append(t);
     });
@@ -507,11 +559,66 @@ function renderTimeline() {
   bar.setAttribute("aria-valuemax", String(Math.max(1, n)));
   bar.setAttribute("aria-valuenow", String(Math.max(1, S.cursor + 1)));
   const cur = S.items[S.cursor];
-  bar.setAttribute("aria-valuetext", cur ? `edit ${S.cursor + 1} of ${n}, ${cur.type === "bash" ? "ran a command" : rel(cur.file)}` : "no edits");
+  bar.setAttribute("aria-valuetext", cur ? `step ${S.cursor + 1} of ${n}, ${itemLabel(cur)}` : "no steps");
   const ph = $("playhead");
   ph.hidden = S.cursor < 0;
   if (S.cursor >= 0) ph.style.left = tickPos(S.cursor) + "%";
-  $("pos").textContent = `edit ${S.cursor + 1} / ${n}`;
+  $("pos").textContent = `step ${S.cursor + 1} / ${n}`;
+  renderLog();
+}
+
+// ---------- story: every step with its explanation ----------
+
+function explain(it) {
+  return S.bubbles.get(it.tid)?.text || (it.note || "").trim().split(/(?<=[.!?])\s+/).slice(0, 2).join(" ");
+}
+
+let logDrawn = {};
+function renderLog() {
+  const box = $("log");
+  if (box.hidden) return;
+  const ol = $("log-list");
+  if (logDrawn.n !== S.items.length || logDrawn.b !== S.bubbles.size || logDrawn.tab !== S.tab) {
+    logDrawn = { n: S.items.length, b: S.bubbles.size, tab: S.tab };
+    ol.replaceChildren(...S.items.map((it, i) => {
+      const li = el("li");
+      const b = el("button", "log-item");
+      b.type = "button";
+      b.append(el("span", `log-what k-${it.type}`, itemLabel(it)), el("span", "log-why", explain(it) || "No explanation for this step."));
+      b.addEventListener("click", () => jump(i));
+      li.append(b);
+      return li;
+    }));
+    if (!S.items.length) ol.append(el("li", "msg", "Steps show up here as Claude works."));
+  }
+  ol.querySelectorAll("[aria-current]").forEach((x) => x.removeAttribute("aria-current"));
+  const cur = ol.children[S.cursor]?.firstChild;
+  if (cur?.setAttribute) {
+    cur.setAttribute("aria-current", "step");
+    cur.scrollIntoView?.({ block: "nearest" });
+  }
+}
+
+function toggleLog() {
+  const box = $("log");
+  box.hidden = !box.hidden;
+  $("log-btn").setAttribute("aria-expanded", String(!box.hidden));
+  document.querySelector(".body").classList.toggle("log-open", !box.hidden);
+  logDrawn = {};
+  renderLog();
+}
+
+async function copyStory() {
+  const s = S.sessions.find((x) => x.id === S.tab?.sid);
+  const lines = S.items.map((it, i) => `${i + 1}. ${itemLabel(it)}: ${explain(it) || "(no explanation)"}`);
+  const text = `What Claude did${s ? ` in ${sessionName(s)}` : ""}:\n` + lines.join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    $("log-copy").textContent = "Copied";
+  } catch {
+    $("log-copy").textContent = "Couldn't copy";
+  }
+  setTimeout(() => { $("log-copy").textContent = "Copy as text"; }, 2000);
 }
 
 function renderControls() {
@@ -600,7 +707,7 @@ async function selectTab(sid, agent) {
   }
   else {
     renderTimeline();
-    message("No edits in this session yet. They type in here as they happen.");
+    message("Nothing in this session yet. Edits type in here as they happen.");
   }
   for (const ev of S.buffer.splice(0)) onLive(ev);
 }
@@ -869,6 +976,8 @@ function setMode(mode) {
 }
 
 $("mode-typing").addEventListener("click", () => setMode("typing"));
+$("log-btn").addEventListener("click", toggleLog);
+$("log-copy").addEventListener("click", copyStory);
 $("mode-diff").addEventListener("click", () => setMode("diff"));
 $("first").addEventListener("click", () => jump(0));
 $("play").addEventListener("click", replay);

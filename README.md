@@ -1,6 +1,8 @@
 # Mission Control
 
-A localhost page that replays what a Claude Code session is editing, as it happens. It tails the session logs in `~/.claude/projects`, types each edit into a code pane with syntax highlighting, keeps a file tree and a timeline you can scrub, and has a small robot in the corner that explains each edit in a sentence or two using a local Ollama model. There is also a nudge box: type a message and a hook delivers it to the session before its next step (or at the end of its turn). Nudges always arrive, but a session may treat one as untrusted and ignore it, subagents especially. Once a turn has ended, a nudge comes back as idle instead of queued (type in the chat then), so a late one can't land in some later, unrelated turn.
+A localhost page that replays what a Claude Code session is doing, as it happens. It tails the session logs in `~/.claude/projects` and types each edit into a code pane the way a person would: lines that get replaced flash red and disappear, then the new lines type in one at a time. It keeps a file tree and a timeline of every step (edits, commands, file reads, searches) you can scrub. Bevo, a longhorn in the corner, explains each step in two plain sentences: what Claude just did and why, written so someone who doesn't code could follow it.
+
+The **Story** button opens every step with its explanation in one list. Click a step to jump to it, or copy the whole thing as text, so you can answer the "what did it actually do?" question in a meeting yourself. There is also a nudge box: type a message and a hook delivers it to the session before its next step (or at the end of its turn). Nudges always arrive, but a session may treat one as untrusted and ignore it, subagents especially. Once a turn has ended, a nudge comes back as idle instead of queued (type in the chat then), so a late one can't land in some later, unrelated turn.
 
 The **Projects** button lists every git repo in your code folder and lets you read any file in it, read-only. It only shows files git tracks, so ignored files like `.env` never appear, and file contents go through the same secret masking.
 
@@ -43,12 +45,12 @@ When a session starts editing and no page is open, it opens the page behind your
 | `MC_PROJECTS` | `~/.claude/projects` | Where Claude Code session logs are read from. |
 | `MC_AUTO_OPEN` | `on` | `off` stops it opening the page when a session starts editing. |
 | `MC_CODE_ROOT` | `~/code` | Folder whose git repos the Projects button lists. |
-| `MC_NARRATOR` | `ollama` | `ollama` or `haiku`. |
-| `MC_NARRATOR_MODEL` | `qwen3-coder:30b` (Ollama), `claude-haiku-5-5` (haiku) | Model the robot uses. |
+| `MC_NARRATOR` | `auto` | `auto` uses Ollama if it's running, otherwise the `claude` CLI. Or force `ollama`, `claude` or `haiku` (API key). |
+| `MC_NARRATOR_MODEL` | `qwen3-coder:30b` (Ollama), `haiku` (claude CLI), `claude-haiku-5-5` (haiku) | Model Bevo uses. |
 | `MC_OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama endpoint. |
 | `ANTHROPIC_API_KEY` | none | Only read when `MC_NARRATOR=haiku`. |
 
-If the model is down or slow, the robot falls back to Claude's own note for that edit.
+No Ollama? Nothing to set up: with the default `auto`, Bevo uses the `claude` CLI you're already logged into (Haiku, safe mode, no tools, nothing saved as a session). That takes about 4 s a step and counts toward your Claude plan. If no model answers, Bevo falls back to Claude's own note for that step.
 
 ## Numbers
 
@@ -56,7 +58,10 @@ Measured on an M5 Max, Chromium via Playwright, synthetic Edit events appended t
 
 - Hook overhead: 17.6 ms p95 (16.1 ms p50) over 200 runs with an empty inbox. Most of that is Python starting up.
 - Log append to the edit showing in the page: 231 ms p95 (105 ms p50) over 20 trials. The watcher polls every 250 ms, so that is most of the gap.
-- Robot bubble from edit result to bubble on screen: 639 ms median over 12 edits on `qwen3-coder:30b`. The first one took 6.5 s because the model had to load; the other eleven ranged from 604 to 770 ms.
+- Bevo's bubble from edit result to bubble on screen: 639 ms median over 12 edits on `qwen3-coder:30b`. The first one took 6.5 s because the model had to load; the other eleven ranged from 604 to 770 ms.
+
+- Explanations, on 12 real steps from my own sessions (4 edits, 4 commands, 4 reads/searches) with `qwen3-coder:30b`: the old prompt explained only the 4 edits, at 33 words on average. The current one explains all 12, at 21 words on average.
+- Typing: an edit types at 20 ms a character, sped up so no single edit takes more than 10 s (2.5 s when several edits are queued behind it).
 
 Method and raw numbers are in the [design spec](docs/superpowers/specs/2026-11-24-mission-control-design.md).
 
@@ -65,7 +70,7 @@ Method and raw numbers are in the [design spec](docs/superpowers/specs/2026-11-2
 - The server binds to 127.0.0.1 only.
 - Every request needs the random key, passed once in the URL and then held in an HttpOnly, SameSite=Strict cookie.
 - POSTs are rejected unless their Origin matches, and nudges are capped at 2,000 characters.
-- Secrets are masked before anything leaves the server, and the robot's model only sees masked text and has no tools. Masking is best-effort: it catches common key formats, secret-looking assignments and high-entropy strings, not everything.
+- Secrets are masked before anything leaves the server, and Bevo's model only sees masked text and has no tools. Masking is best-effort: it catches common key formats, secret-looking assignments and high-entropy strings, not everything.
 
 ## Vendored
 
