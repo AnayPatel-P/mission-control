@@ -4,11 +4,14 @@ import os
 import re
 from pathlib import Path
 
+from .mask import mask_text
+
+MASKED = ("text", "question", "meaning", "term")
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 
 def _path(home: Path, session_id: str) -> Path:
-    if not ID_RE.match(session_id):
+    if not ID_RE.fullmatch(session_id):
         raise ValueError("bad session id")
     return home / "explanations" / f"{session_id}.jsonl"
 
@@ -18,9 +21,16 @@ def append(home: Path, session_id: str, rec: dict) -> None:
     for d in (p.parent.parent, p.parent):
         d.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(d, 0o700)
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    with os.fdopen(fd, "a") as f:
-        f.write(json.dumps(rec) + "\n")
+    rec = {k: (mask_text(v) if k in MASKED and isinstance(v, str) else v) for k, v in rec.items()}
+    line = json.dumps(rec) + "\n"
+    fd = os.open(p, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        size = os.fstat(fd).st_size
+        if size and os.pread(fd, 1, size - 1) != b"\n":
+            line = "\n" + line  # a torn write left no newline
+        os.write(fd, line.encode())
+    finally:
+        os.close(fd)
 
 
 def load(home: Path, session_id: str) -> list[dict]:

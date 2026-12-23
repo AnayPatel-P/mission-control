@@ -366,3 +366,8 @@ def test_history_includes_saved_explanations(tmp_path):
         assert len(b) == 1 and b[0]["text"] == "saved words" and b[0]["type"] == "bubble"
         assert b[0]["session_id"] == "s1" and b[0]["source"] == "ollama"
         assert [r["kind"] for r in h["explanations"]] == ["step", "ask"]
+
+
+def test_history_rejects_trailing_newline_id(tmp_path):
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        assert c.get("/api/sessions/abc%0A/history", headers={"Cookie": f"mc_key={key}"}).status_code == 422

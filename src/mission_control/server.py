@@ -169,7 +169,7 @@ def create_app(
 
     @app.get("/api/sessions/{session_id}/history")
     async def history(session_id: str):
-        if not re.match(ID_RE, session_id):
+        if not re.fullmatch(ID_RE, session_id):
             raise HTTPException(422)
         live = list(bubbles.get(session_id, []))
         seen = {b.get("tool_use_id") for b in live if b.get("tool_use_id")}
@@ -252,7 +252,7 @@ def create_app(
 
     @app.get("/api/nudge/{nudge_id}")
     async def nudge_status(nudge_id: str, session_id: str = ""):
-        if not re.match(ID_RE, nudge_id) or not re.match(ID_RE, session_id):
+        if not re.fullmatch(ID_RE, nudge_id) or not re.fullmatch(ID_RE, session_id):
             raise HTTPException(404)
         return {"status": inbox.status(home, nudge_id, session_id, time.time())}
 
