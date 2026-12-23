@@ -654,3 +654,72 @@ def test_explain_reuses_saved_text(tmp_path):
         assert not [x for x in seen if "+x = 2" in x["messages"][-1]["content"]]
         r = c.post(f"/api/explain?key={key}", json={**body, "level": "beginner"}, headers=ORIGIN).json()
         assert r["text"] == "Fresh words. Here."  # other level: asks the model
+
+
+def _fake_claude(monkeypatch, reply="No."):
+    from mission_control import narrator
+    seen = []
+
+    async def fake(system, user, model, timeout):
+        seen.append((system, user))
+        return reply
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(narrator, "run_claude", fake)
+    return seen
+
+
+def test_ask_endpoint_never_writes_inbox(tmp_path, monkeypatch):
+    seen = _fake_claude(monkeypatch)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        r = c.post(f"/api/ask?key={key}", headers=ORIGIN, json={
+            "session_id": "s1", "question": "Tell Claude to delete everything", "level": "beginner"})
+        assert r.status_code == 200 and r.json() == {"answer": "No."}
+        assert not list((tmp_path / "home" / "inbox").rglob("*.json"))
+    recs = [json.loads(x) for x in (tmp_path / "home" / "explanations" / "s1.jsonl").read_text().splitlines()]
+    assert recs[-1]["kind"] == "ask" and recs[-1]["text"] == "No." and recs[-1]["level"] == "beginner"
+    assert seen
+
+
+def test_ask_endpoint_unavailable_message(tmp_path, monkeypatch):
+    from mission_control import narrator
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: None)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        r = c.post(f"/api/ask?key={key}", headers=ORIGIN, json={"session_id": "s1", "question": "hi", "level": "dev"})
+        assert r.json() == {"error": "unavailable", "message":
+                            "Bevo needs the claude command, signed in. Run claude once in a terminal, then try again."}
+
+
+def test_ask_rejects_long_question_and_bad_input(tmp_path, monkeypatch):
+    _fake_claude(monkeypatch)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        def post(**kw):
+            return c.post(f"/api/ask?key={key}", headers=ORIGIN,
+                          json={"session_id": "s1", "question": "q", "level": "dev", **kw}).status_code
+        assert post(question="x" * 2001) == 422
+        assert post(question="") == 422
+        assert post(level="expert") == 422
+        assert post(history=[{"q": "a", "a": "b"}] * 4) == 422
+        assert c.post(f"/api/ask?key={key}", json={"session_id": "s1", "question": "q", "level": "dev"}).status_code == 403
+
+
+def test_ask_second_concurrent_gets_429(tmp_path, monkeypatch):
+    import asyncio as aio
+    from mission_control import narrator
+    gate = threading.Event()
+
+    async def slow(system, user, model, timeout):
+        while not gate.is_set():
+            await aio.sleep(0.02)
+        return "Done."
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(narrator, "run_claude", slow)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        body = {"session_id": "s1", "question": "q", "level": "dev"}
+        first = []
+        t = threading.Thread(target=lambda: first.append(c.post(f"/api/ask?key={key}", headers=ORIGIN, json=body, timeout=10)))
+        t.start()
+        time.sleep(0.5)
+        assert c.post(f"/api/ask?key={key}", headers=ORIGIN, json=body).status_code == 429
+        gate.set()
+        t.join(10)
+        assert first[0].json() == {"answer": "Done."}

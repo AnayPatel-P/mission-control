@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import chapters, explanations, inbox, repos
+from . import ask, chapters, explanations, inbox, repos
 from .mask import mask_text
 from .opener import QUIET_S, AutoOpener
 from .narrator import Narrator
@@ -404,6 +404,40 @@ def create_app(
         save(body.session_id, {**base, "kind": "step", "text": text, "source": "model"})
         save_terms(body.session_id, terms, base)
         return {"text": text, "terms": terms}
+
+    class AskTurn(BaseModel):
+        q: str = Field(max_length=2000)
+        a: str = Field(max_length=4000)
+
+    class AskIn(BaseModel):
+        session_id: str = Field(pattern=ID_RE)
+        agent_id: str = Field("main", pattern=ID_RE)
+        tool_use_id: str | None = Field(None, pattern=ID_RE)
+        file_path: str | None = Field(None, max_length=1000)
+        lines: tuple[int, int] | None = None
+        question: str = Field(min_length=1, max_length=2000)
+        level: Level
+        history: list[AskTurn] = Field(default_factory=list, max_length=3)
+
+    ask_lock = asyncio.Lock()  # per app: one ask in flight
+
+    @app.post("/api/ask")
+    async def ask_bevo(body: AskIn):
+        if ask_lock.locked():
+            raise HTTPException(429, "Bevo is answering another question.")
+        async with ask_lock:
+            events = await asyncio.to_thread(watcher.agent_events, body.session_id, body.agent_id)
+            saved = await asyncio.to_thread(explanations.load, home, body.session_id)
+            context = ask.build_context(events, body.tool_use_id, body.file_path, body.lines, saved)
+            try:
+                text = await ask.answer(ask.system_prompt(body.level), context, body.question,
+                                        [t.model_dump() for t in body.history], ask.model())
+            except ask.AskUnavailable:
+                return {"error": "unavailable", "message": ask.UNAVAILABLE}
+            text = mask_text(text)
+            save(body.session_id, {"kind": "ask", "tool_use_id": body.tool_use_id, "agent_id": body.agent_id,
+                                   "question": body.question, "text": text, "level": body.level})
+            return {"answer": text}
 
     def repo_path(repo_id: str) -> Path:
         if code_root is None or not re.match(repos.REPO_RE, repo_id):
