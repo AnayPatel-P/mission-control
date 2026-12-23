@@ -1,5 +1,6 @@
 import { S, $, el, sessionName, itemLabel, chapterRuns, phaseName, resultMark, failLine, failLabel, tailLines } from "./state.js";
 import { jump } from "./timeline.js";
+import { addTerms } from "./glossary.js";
 
 // ---------- story: every step with its explanation ----------
 
@@ -7,15 +8,7 @@ export function explain(it) {
   return S.bubbles.get(it.tid)?.text || (it.note || "").trim().split(/(?<=[.!?])\s+/).slice(0, 2).join(" ");
 }
 
-const LEVELS = ["beginner", "learner", "dev"];
-export function level() {
-  try {
-    const v = localStorage.getItem("mc.level");
-    return LEVELS.includes(v) ? v : "beginner";
-  } catch {
-    return "beginner";
-  }
-}
+export const level = () => S.level;
 
 const asked = new Map(); // "sid|tid" -> "busy" or the text to show where the Explain button was
 let askVer = 0;
@@ -47,6 +40,7 @@ async function askExplain(it) {
     const body = await r.json().catch(() => ({}));
     if (r.ok && body.text) {
       answered.set(key, { type: "bubble", session_id: tab.sid, agent_id: tab.agent, tool_use_id: it.tid, text: body.text, terms: body.terms || [] });
+      if (S.tab?.sid === tab.sid) addTerms(body.terms);
     } else if (r.status === 404) {
       msg = "This step isn't in the session anymore.";
     } else {

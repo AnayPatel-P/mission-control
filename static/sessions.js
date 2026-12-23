@@ -4,6 +4,7 @@ import { message } from "./editor.js";
 import { cancel, show, onLive, ingest, renderTimeline, renderControls } from "./timeline.js";
 import { renderNudge } from "./nudge.js";
 import { leaveBrowse } from "./projects.js";
+import { addTerms, resetTerms } from "./glossary.js";
 
 // ---------- chrome ----------
 
@@ -298,6 +299,7 @@ export async function selectTab(sid, agent) {
     firstTs: 0, lastTs: 0, cursor: -1, target: -1, live: true, liveSeen: -1, replaying: false,
     loading: true, buffer: [], chapters: {}, results: new Map(), summaries: new Map(), asks: new Map(),
   });
+  resetTerms();
   renderTabs();
   renderNudge();
   renderTimeline();
@@ -319,12 +321,13 @@ export async function selectTab(sid, agent) {
   for (const b of hist.bubbles || []) ingest(b, false);
   for (const ev of hist.events || []) ingest(ev, false);
   S.chapters = hist.chapters || {};
-  const lvl = (() => { try { return localStorage.getItem("mc.level") || "beginner"; } catch { return "beginner"; } })();
+  const lvl = S.level;
   for (const pass of [false, true]) { // any saved summary, then the ones at the viewer's level win
     for (const r of hist.explanations || []) {
       if (r.kind === "chapter" && r.chapter_key && r.text && (!pass || r.level === lvl)) S.summaries.set(r.chapter_key, r.text);
     }
   }
+  addTerms((hist.explanations || []).filter((r) => r.kind === "terms" && (r.agent_id || "main") === agent));
   for (const r of hist.explanations || []) { // "You asked" lines under their step in the Story
     if (r.kind === "ask" && r.tool_use_id && r.question && r.text && (r.agent_id || "main") === agent) {
       if (!S.asks.has(r.tool_use_id)) S.asks.set(r.tool_use_id, []);

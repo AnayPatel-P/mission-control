@@ -254,7 +254,7 @@ async function postAsk(body, signal) {
     if (r.status === 403) return { error: "This page needs its key. Open the link mission-control printed in the terminal." };
     const b = await r.json().catch(() => ({}));
     if (r.ok && b.error) return { error: typeof b.message === "string" && b.message ? b.message : "Bevo couldn't answer right now." };
-    if (r.ok && typeof b.answer === "string") return { answer: b.answer };
+    if (r.ok && typeof b.answer === "string") return { answer: b.answer, terms: b.terms };
     return { error: "Bevo couldn't answer right now." };
   } catch (err) {
     return { error: err.name === "AbortError" ? "Stopped. Ask again when you're ready." : "Couldn't reach the server. Is mission-control still running?" };
@@ -320,6 +320,7 @@ export function makeCard(title, base, onClose) {
     wait.hidden = true;
     send.disabled = false;
     if (r.answer != null) {
+      if (S.tab?.sid === body.session_id) addTerms(r.terms);
       card.turns.push({ q: question, a: r.answer.slice(0, 4000) });
       thread.append(el("p", "ask-a", r.answer));
       if (body.tool_use_id) addAsk(body.session_id, body.agent_id, body.tool_use_id, question, r.answer);

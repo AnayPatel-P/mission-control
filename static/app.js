@@ -9,6 +9,8 @@ import { toggleLog, copyStory } from "./story.js";
 import { refreshSessions, openStream, openPicker } from "./sessions.js";
 import { renderNudge, sendNudge, updateLeft } from "./nudge.js";
 import "./projects.js";
+import "./level.js";
+import "./recap.js";
 
 window.MC = { typingPlan, setRobotState, say };
 

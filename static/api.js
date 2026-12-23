@@ -8,8 +8,9 @@ export async function getJSON(url, opts) {
   return r.json();
 }
 
-export function postJSON(url, body) {
+export function postJSON(url, body, signal) {
   return getJSON(url, {
+    signal,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

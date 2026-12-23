@@ -3,6 +3,7 @@ import { S, $, el, ms, rel, stepLine, itemLabel, chapterRuns, phaseName, BUDGET_
 import { renderEdit, renderBash, message } from "./editor.js";
 import { renderTree, renderStat } from "./sessions.js";
 import { renderLog } from "./story.js";
+import { addTerms } from "./glossary.js";
 
 export async function show(i, animate, tok, picked = false) {
   const it = S.items[i];
@@ -110,6 +111,7 @@ export function ingest(ev, live) {
   const tid = ev.tool_use_id || "";
   if (ev.type === "bubble") {
     if (tid) S.bubbles.set(tid, ev);
+    addTerms(ev.terms);
     if (live) renderLog();
     if (live) {
       const idx = S.items.findIndex((x) => x.tid === tid);

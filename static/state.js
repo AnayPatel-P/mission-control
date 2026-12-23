@@ -7,6 +7,15 @@ export const MAX_NUDGE = 2000;
 export const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 export const $ = (id) => document.getElementById(id);
 
+function savedLevel() {
+  try {
+    const v = localStorage.getItem("mc.level");
+    return v === "learner" || v === "dev" ? v : "beginner";
+  } catch {
+    return "beginner";
+  }
+}
+
 export const S = {
   cfg: { subagent_nudges: false },
   sessions: [],
@@ -36,6 +45,8 @@ export const S = {
   chapters: {}, // agent_id -> [{key, phase, steps, prompt, settled}]
   results: new Map(), // tool_use_id -> Bash result {ok, exit_code, stopped, output_tail}
   summaries: new Map(), // chapter key -> one-sentence summary
+  level: savedLevel(), // beginner | learner | dev, kept in localStorage "mc.level"
+  terms: [], // [{term, meaning}] this session's glossary, newest first
   asks: new Map(), // tool_use_id -> [{question, text}] the viewer asked Bevo about that step
 };
 

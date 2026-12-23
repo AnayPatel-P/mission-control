@@ -41,12 +41,23 @@
       </div>
     </div>
     <p class="follow-chip" id="follow-chip" role="status" hidden>Following: <span id="follow-title"></span> · <button type="button" id="follow-stay">stay here</button></p>
+    <div class="level" id="level" role="radiogroup" aria-label="Bevo explains for">
+      <span class="level-label" aria-hidden="true">Bevo explains for:</span>
+      <button type="button" role="radio" aria-checked="true" data-level="beginner">Beginner</button>
+      <button type="button" role="radio" aria-checked="false" data-level="learner">Learner</button>
+      <button type="button" role="radio" aria-checked="false" data-level="dev">Dev</button>
+    </div>
+    <button type="button" class="recap-btn" id="recap-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="recap">Recap</button>
     <p class="stat" id="stat"></p>
   </header>
 
   <main class="body">
     <aside class="tree" id="tree-box" aria-label="Files touched" tabindex="0">
       <ul id="tree"></ul>
+      <section class="words" id="words" aria-labelledby="words-h" hidden>
+        <h2 id="words-h">Words you've seen</h2>
+        <ul id="words-list"></ul>
+      </section>
     </aside>
 
     <section class="ed" aria-label="Editor">
@@ -122,6 +133,23 @@
     <span class="pos" id="pos">step 0 / 0</span>
     <button type="button" class="live-chip" id="live" hidden></button>
   </footer>
+</div>
+<div class="recap-back" id="recap" hidden>
+  <div class="recap" role="dialog" aria-modal="true" aria-labelledby="recap-h">
+    <div class="recap-head">
+      <h2 id="recap-h">Recap</h2>
+      <button type="button" id="recap-close" aria-label="Close recap">✕</button>
+    </div>
+    <p class="recap-wait" id="recap-wait" role="status"><span class="spin" aria-hidden="true"></span> Bevo is writing your recap…</p>
+    <div class="recap-body" id="recap-body"></div>
+    <p class="recap-status" id="recap-status" role="status"></p>
+    <div class="recap-actions" id="recap-actions" hidden>
+      <button type="button" id="recap-download">Download .md</button>
+      <button type="button" id="recap-copy">Copy</button>
+      <button type="button" id="recap-save" hidden>Save to vault</button>
+    </div>
+    <p class="recap-saved" id="recap-saved" role="status"></p>
+  </div>
 </div>
 </body>
 </html>
