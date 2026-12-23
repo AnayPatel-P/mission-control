@@ -142,7 +142,7 @@ class LogParser:
             raw = f"{res.get('stdout') or ''}\n{res.get('stderr') or ''}"
         else:
             raw = content
-        raw = raw[-20_000:]  # bound the work before masking
+        raw = mask_text(raw[-20_000:])  # bound, then mask the whole text so multi-line secrets match
         tail = "\n".join(raw.strip("\n").split("\n")[-15:])
         m = re.match(r"Exit code (\d+)", content)
         ev = self._base("result", tid, ts)
@@ -150,7 +150,7 @@ class LogParser:
             ok=not b.get("is_error"),
             exit_code=int(m.group(1)) if m else None,
             stopped=bool(res.get("interrupted")),
-            output_tail=mask_text(tail)[-2000:],
+            output_tail=tail[-2000:],
         )
         return ev
 

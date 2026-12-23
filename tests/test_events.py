@@ -255,3 +255,18 @@ def test_non_bash_error_unchanged():
     evs = p.feed(json.dumps({"type": "user", "message": {"content": [
         {"type": "tool_result", "tool_use_id": "r1", "is_error": True, "content": "nope"}]}}))
     assert [e["type"] for e in evs] == ["error"]
+
+
+def test_bash_multiline_secret_masked_before_tail():
+    body = [("A" * 60) + str(i) for i in range(20)]
+    pem = "\n".join(["-----BEGIN RSA PRIVATE KEY-----", *body, "-----END RSA PRIVATE KEY-----"])
+    out = "\n".join(f"filler{i}" for i in range(30)) + "\n" + pem + "\n"
+    (r,) = _bash_pair(LogParser("s1", "main"), "x", res={"stdout": out, "stderr": ""})
+    assert not any(b in r["output_tail"] for b in body)
+    assert "BEGIN RSA" not in r["output_tail"]
+
+
+def test_bash_content_as_text_blocks():
+    p = LogParser("s1", "main")
+    evs = _bash_pair(p, [{"type": "text", "text": "Exit code 2\nboom"}], is_error=True)
+    assert evs[0]["exit_code"] == 2 and evs[0]["ok"] is False and "boom" in evs[0]["output_tail"]
