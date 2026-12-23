@@ -44,6 +44,7 @@ bar.addEventListener("keydown", (e) => {
 
 // `/` (outside text fields) and Cmd-K / Ctrl-K open the session picker.
 document.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
   const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
   const cmdK = (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K");
   if (cmdK || (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey)) {

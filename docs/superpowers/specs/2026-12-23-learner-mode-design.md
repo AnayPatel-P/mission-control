@@ -67,6 +67,7 @@ Approved mockup: `docs/superpowers/specs/mockups/learner-layout.html` (a fragmen
   - Filter matches title and folder.
 - **Title cleaning (server):** strip `<system-reminder>…</system-reminder>`, `<command-…>` and similar tag blocks, pasted-content wrappers, and leading whitespace before taking the first 60 chars. If nothing is left, fall back to the folder name. Use the first user message that has real text.
 - **Follow mode:** on by default. When a different session starts editing and the viewer hasn't picked a session by hand in the last 2 minutes, the page switches to it and shows a small "Following: <title> · stay here" chip. Picking a session by hand turns follow off until the viewer clicks "Follow active" in the dropdown. This also fixes the known "page opens the newest session, not the one editing".
+- Follow waits at least 15 s between moves, so two busy sessions don't flip the page back and forth.
 - The `#session=` link keeps working.
 
 ### 2. Ask Bevo and explain-a-line

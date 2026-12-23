@@ -27,6 +27,7 @@ const followBtn = $("pick-follow");
 let showYesterday = false;
 let activeKey = null;
 let followedAt = 0;
+let listSig = ""; // what the open list was last built from; unchanged data skips the rebuild
 
 // 0 working now, 1 earlier today, 2 yesterday, -1 older (not listed). Local dates.
 function groupOf(s) {
@@ -84,7 +85,6 @@ function option(s, agent) {
   } else {
     o.append(el("span", "pick-name", `↳ helper: ${helperTitle(s, agent)}`));
   }
-  o.addEventListener("click", () => pick(s.id, agent));
   return o;
 }
 
@@ -97,6 +97,10 @@ function renderList() {
     const hay = [s.title, sessionName(s), s.project, ...Object.values(s.agent_titles || {})].join("\n").toLowerCase();
     if (!q || hay.includes(q)) groups[g].push(s);
   }
+  const sig = JSON.stringify([q, showYesterday, S.browse ? null : S.tab, groups.map((ss) => ss.map((s) => [
+    s.id, s.title, sessionName(s), ago(s.last_change), s.agents.map((a) => (a === "main" ? tabActive(s, a) : helperTitle(s, a)))]))]);
+  if (sig === listSig) return;
+  listSig = sig;
   const rows = (ss) => ss.flatMap((s) => s.agents.map((a) => option(s, a)));
   const parts = [];
   [["Working now", groups[0]], ["Earlier today", groups[1]]].forEach(([label, ss], i) => {
@@ -150,6 +154,7 @@ function pick(sid, agent) {
 export function openPicker() {
   if (!pop.hidden) return filter.focus();
   pop.hidden = false;
+  listSig = "";
   pickBtn.setAttribute("aria-expanded", "true");
   filter.value = "";
   activeKey = S.tab && !S.browse ? S.tab.sid + "|" + S.tab.agent : null;
@@ -176,15 +181,23 @@ export function setFollow(on) {
 function maybeFollow(ev) {
   if (ev.type !== "edit" && ev.type !== "bash") return;
   if (!S.follow || S.browse || !S.tab || ev.session_id === S.tab.sid) return;
+  const agent = ev.agent_id || "main";
+  const s = S.sessions.find((x) => x.id === ev.session_id);
+  if (!s || !s.agents.includes(agent)) return; // not listed yet: refreshSoon runs, the next edit or Bash follows
   const now = Date.now();
   if (now - S.pickedAt <= PICK_HOLD_MS || now - followedAt < FOLLOW_DWELL_MS) return;
   followedAt = now;
   S.followed = ev.session_id;
-  selectTab(ev.session_id, ev.agent_id || "main");
+  selectTab(ev.session_id, agent);
 }
 
 pickBtn.addEventListener("click", () => (pop.hidden ? openPicker() : closePicker(false)));
 filter.addEventListener("input", renderList);
+// One delegated listener: options are rebuilt on live updates, so a per-row listener could die mid-click.
+pop.addEventListener("click", (e) => {
+  const o = e.target.closest('[role="option"]');
+  if (o) pick(o.dataset.sid, o.dataset.agent);
+});
 yBtn.addEventListener("click", () => { showYesterday = !showYesterday; renderList(); });
 followBtn.addEventListener("click", () => setFollow(!S.follow));
 $("follow-stay").addEventListener("click", () => setFollow(false));
