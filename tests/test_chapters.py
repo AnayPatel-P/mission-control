@@ -99,8 +99,8 @@ def test_look_command_detection():
 def test_real_compound_shapes():
     assert phase_of(bash("a", "cd /a && cat x; echo ---; sed -n 1,40p y")) == "explore"
     assert phase_of(bash("a", "grep -n foo src/*.py 2>/dev/null | head -20")) == "explore"
-    assert phase_of(bash("a", "sed -i '' s/a/b/ f")) is None
-    assert phase_of(bash("a", "echo hi > out.txt")) is None
+    assert phase_of(bash("a", "sed -i '' s/a/b/ f")) == "build"
+    assert phase_of(bash("a", "echo hi > out.txt")) == "build"
     assert phase_of(bash("a", "set -e\ncd /a\nls")) == "explore"
     assert phase_of(bash("a", "FOO=1; git -C x log --oneline 2>&1 | head")) == "explore"
     assert phase_of(bash("a", "git branch -D x")) is None
@@ -109,3 +109,19 @@ def test_real_compound_shapes():
 
 def test_all_unlabeled_segment_is_other():
     assert shape([bash("n1", "npm install"), bash("n2", "make build")]) == [("other", ["n1", "n2"])]
+
+
+def test_bash_writes_are_build():
+    assert phase_of(bash("a", "cat > a.py <<'EOF'\nx\nEOF")) == "build"
+    assert phase_of(bash("a", "cd /a && sed -i '' s/x/y/ f && grep y f")) == "build"
+    assert phase_of(bash("a", "python3 - <<'EOF'\nprint(1)\nEOF")) is None
+    assert phase_of(bash("a", "python3 - <<'EOF'\nif a > b: cp()\nEOF")) is None
+    assert phase_of(bash("a", "mkdir -p out && cp a out/")) == "build"
+    assert phase_of(bash("a", "ls 2>/dev/null; echo x | tee out.txt")) == "build"
+    assert phase_of(bash("a", "uv run pytest > log.txt")) == "test"
+    assert phase_of(bash("a", "curl -s x")) is None
+
+
+def test_bash_write_after_failed_test_is_fix():
+    evs = [bash("t1", "pytest"), result("t1", ok=False), bash("w1", "sed -i '' s/a/b/ f.py"), edit("e1")]
+    assert shape(evs) == [("test", ["t1"]), ("fix", ["w1", "e1"])]

@@ -20,7 +20,9 @@ _SKIP = re.compile(
     r"^(?:cd(?:\s+\S{1,300})?|set(?:\s+\S{1,40}){0,5}|export\b.{0,300}|[A-Za-z_]\w{0,40}=\S{0,300}"
     r"|•••masked•••|true|sleep\s+[\d.]{1,8}[smh]?)$"
 )
-_REDIRECT = re.compile(r"(?<![0-9&])>")
+_REDIRECT = re.compile(r"(?<![0-9&=-])>")
+_HEREDOC = re.compile(r"<<-?\s{0,3}['\"]?(\w{1,30})['\"]?")
+_WRITE_WORDS = {"tee", "cp", "mv", "mkdir", "rm", "touch", "ln", "chmod", "patch"}
 _TEST = re.compile(
     r"^(?:uv\s+run\s+(?:--\S+\s+)*)?(?:npx\s+)?(?:"
     r"pytest|py\.test|vitest|jest|python3?\s+-m\s+pytest"
@@ -30,9 +32,29 @@ _TEST = re.compile(
 )
 
 
+def _strip_heredocs(cmd: str) -> str:
+    """Drop heredoc bodies so their text is not read as commands."""
+    out, pos = [], 0
+    while True:
+        m = _HEREDOC.search(cmd, pos)
+        if not m:
+            out.append(cmd[pos:])
+            break
+        eol = cmd.find("\n", m.end())
+        if eol < 0:
+            out.append(cmd[pos:])
+            break
+        out.append(cmd[pos:eol])
+        end = re.search(r"^\s*" + re.escape(m.group(1)) + r"\s*$", cmd[eol + 1:], re.M)
+        if not end:
+            break
+        pos = eol + 1 + end.end()
+    return "".join(out)
+
+
 def _segments(cmd: str) -> list[str]:
     out = []
-    for seg in _SPLIT.split(cmd[:2000]):
+    for seg in _SPLIT.split(_strip_heredocs(cmd[:4000])[:2000]):
         seg = seg.strip()
         if _SKIP.match(seg):
             continue
@@ -72,6 +94,30 @@ def _look_segment(seg: str) -> bool:
     return True
 
 
+def _write_segment(seg: str) -> bool:
+    seg = _NOISE.sub(" ", " " + seg).strip()
+    if _REDIRECT.search(seg):
+        return True
+    words = seg.split()
+    if not words:
+        return False
+    w = words[0]
+    if w in _WRITE_WORDS:
+        return True
+    if w == "sed":
+        return any(re.match(r"^-[a-zA-Z]*i|^--in-place", t) for t in words[1:])
+    if w == "git":
+        rest = words[1:]
+        while len(rest) >= 2 and rest[0] == "-C":
+            rest = rest[2:]
+        return bool(rest) and (rest[0] in ("apply", "restore") or rest[:2] == ["checkout", "--"])
+    return False
+
+
+def is_write_command(cmd: str) -> bool:
+    return any(_write_segment(s) for s in _segments(cmd))
+
+
 def is_look_command(cmd: str) -> bool:
     segs = _segments(cmd)
     return bool(segs) and all(_look_segment(s) for s in segs)
@@ -92,6 +138,8 @@ def phase_of(ev: dict) -> str | None:
         cmd = ev.get("command") or ""
         if is_test_command(cmd):
             return "test"
+        if is_write_command(cmd):
+            return "build"
         if is_look_command(cmd):
             return "explore"
     return None
