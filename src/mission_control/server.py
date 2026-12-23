@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 from urllib.parse import urlencode
 
 import httpx
@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import inbox, repos
+from . import explanations, inbox, repos
 from .opener import QUIET_S, AutoOpener
 from .narrator import Narrator
 from .watch import Watcher
@@ -70,7 +70,7 @@ def create_app(
     clients: set[asyncio.Queue] = set()
     bubbles: dict[str, collections.deque] = {}
     edits: collections.OrderedDict[str, dict] = collections.OrderedDict()
-    state = {"live": False}
+    state = {"live": False, "level": "beginner"}
 
     def fan_out(msg: dict) -> None:
         for q in list(clients):
@@ -83,6 +83,12 @@ def create_app(
 
     async def post_bubble(b: dict) -> None:
         bubbles.setdefault(b["session_id"], collections.deque(maxlen=BUBBLES_PER_SESSION)).append(b)
+        try:
+            explanations.append(home, b["session_id"], {
+                "kind": "step", "tool_use_id": b.get("tool_use_id"), "agent_id": b.get("agent_id"),
+                "level": state["level"], "text": b["text"], "source": b.get("source"), "ts": time.time()})
+        except (OSError, ValueError):
+            pass  # saving is best effort; the live bubble still goes out
         fan_out(b)
 
     narrator = Narrator(post_bubble, backend=narrator_backend, client=narrator_client)
@@ -165,7 +171,24 @@ def create_app(
     async def history(session_id: str):
         if not re.match(ID_RE, session_id):
             raise HTTPException(422)
-        return {"events": watcher.history(session_id), "bubbles": list(bubbles.get(session_id, []))}
+        live = list(bubbles.get(session_id, []))
+        seen = {b.get("tool_use_id") for b in live if b.get("tool_use_id")}
+        saved = explanations.load(home, session_id)
+        old = [
+            {"type": "bubble", "session_id": session_id, "agent_id": r.get("agent_id"),
+             "tool_use_id": r.get("tool_use_id"), "text": r.get("text", ""), "source": r.get("source")}
+            for r in saved
+            if r.get("kind") == "step" and r.get("tool_use_id") and r["tool_use_id"] not in seen and r.get("text")
+        ]
+        return {"events": watcher.history(session_id), "bubbles": old + live, "explanations": saved}
+
+    class LevelBody(BaseModel):
+        level: Literal["beginner", "learner", "dev"]
+
+    @app.post("/api/level")
+    async def set_level(body: LevelBody):
+        state["level"] = body.level
+        return {"level": body.level}
 
     def repo_path(repo_id: str) -> Path:
         if code_root is None or not re.match(repos.REPO_RE, repo_id):

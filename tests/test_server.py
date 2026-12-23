@@ -345,3 +345,24 @@ def test_page_and_static_revalidate(tmp_path):
     with served(tmp_path) as (c, key, _, _h):
         for path in ("/", "/static/app.js"):
             assert c.get(path, params={"key": key}).headers["cache-control"] == "no-cache"
+
+
+def test_level_endpoint_rejects_unknown(tmp_path):
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        assert c.post(f"/api/level?key={key}", json={"level": "expert"}, headers=ORIGIN).status_code == 422
+        r = c.post(f"/api/level?key={key}", json={"level": "dev"}, headers=ORIGIN)
+        assert r.status_code == 200 and r.json() == {"level": "dev"}
+        assert c.post(f"/api/level?key={key}", json={"level": "dev"}).status_code == 403
+
+
+def test_history_includes_saved_explanations(tmp_path):
+    from mission_control.explanations import append
+    append(tmp_path / "home", "s1", {"kind": "step", "tool_use_id": "tuX", "agent_id": "main",
+                                     "level": "beginner", "text": "saved words", "source": "ollama", "ts": 1})
+    append(tmp_path / "home", "s1", {"kind": "ask", "text": "q", "level": "beginner", "ts": 2})
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        h = c.get(f"/api/sessions/s1/history?key={key}").json()
+        b = [x for x in h["bubbles"] if x["tool_use_id"] == "tuX"]
+        assert len(b) == 1 and b[0]["text"] == "saved words" and b[0]["type"] == "bubble"
+        assert b[0]["session_id"] == "s1" and b[0]["source"] == "ollama"
+        assert [r["kind"] for r in h["explanations"]] == ["step", "ask"]
