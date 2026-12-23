@@ -92,5 +92,20 @@ def test_test_command_detection():
 def test_look_command_detection():
     for c in ["ls -la", "cd src && cat a.py", "git status", "git log --oneline | head", "FOO=1 grep x y"]:
         assert is_look_command(c), c
-    for c in ["git commit -m x", "ls && rm a", "cat a > b", "npm install", "echo hi"]:
+    for c in ["git commit -m x", "ls && rm a", "cat a > b", "npm install", "make build"]:
         assert not is_look_command(c), c
+
+
+def test_real_compound_shapes():
+    assert phase_of(bash("a", "cd /a && cat x; echo ---; sed -n 1,40p y")) == "explore"
+    assert phase_of(bash("a", "grep -n foo src/*.py 2>/dev/null | head -20")) == "explore"
+    assert phase_of(bash("a", "sed -i '' s/a/b/ f")) is None
+    assert phase_of(bash("a", "echo hi > out.txt")) is None
+    assert phase_of(bash("a", "set -e\ncd /a\nls")) == "explore"
+    assert phase_of(bash("a", "FOO=1; git -C x log --oneline 2>&1 | head")) == "explore"
+    assert phase_of(bash("a", "git branch -D x")) is None
+    assert phase_of(bash("a", "for f in *; do cat $f; done")) is None
+
+
+def test_all_unlabeled_segment_is_other():
+    assert shape([bash("n1", "npm install"), bash("n2", "make build")]) == [("other", ["n1", "n2"])]

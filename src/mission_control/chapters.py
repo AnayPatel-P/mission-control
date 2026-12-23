@@ -4,12 +4,22 @@ import re
 _IGNORED_PROMPTS = ("[Request interrupted by user", "This session is being continued from a previous conversation")
 _EXPLORE_TOOLS = {"Read", "Grep", "Glob", "WebFetch", "WebSearch"}
 _HELPER_TOOLS = {"Task", "Agent"}
-_LOOK_WORDS = {"ls", "cat", "grep", "rg", "find", "head", "tail", "wc", "pwd", "tree"}
-_GIT_LOOK = {"status", "log", "diff", "show"}
+_LOOK_WORDS = {
+    "ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "tree", "pwd", "echo", "printf", "sed", "awk",
+    "sort", "uniq", "cut", "jq", "which", "file", "stat", "du", "diff", "readlink", "realpath", "basename",
+    "dirname", "date", "env", "test", "[", "column", "nl", "less", "more",
+}
+_GIT_LOOK = {"status", "log", "diff", "show", "branch", "rev-parse", "remote", "ls-files", "blame", "grep"}
+_GIT_LOOK2 = {("worktree", "list"), ("stash", "list")}
+_GIT_WRITE_FLAGS = {"-d", "-D", "-m", "-M", "-c", "-C", "--delete", "add", "remove", "rm", "rename", "set-url"}
 
-_SPLIT = re.compile(r"&&|\|\||;|\|")
+_SPLIT = re.compile(r"&&|\|\||;|\||\n")
 _ENV = re.compile(r"^(?:[A-Za-z_]\w{0,40}=\S{0,200}\s+){1,10}")
-_CD = re.compile(r"^cd(?:\s+\S{1,300})?$")
+_NOISE = re.compile(r"\s(?:\d?>\s?/dev/null|2>&1|>&2|&>\s?/dev/null)(?=\s|$)")
+_SKIP = re.compile(
+    r"^(?:cd(?:\s+\S{1,300})?|set(?:\s+\S{1,40}){0,5}|export\b.{0,300}|[A-Za-z_]\w{0,40}=\S{0,300}"
+    r"|•••masked•••|true|sleep\s+[\d.]{1,8}[smh]?)$"
+)
 _REDIRECT = re.compile(r"(?<![0-9&])>")
 _TEST = re.compile(
     r"^(?:uv\s+run\s+(?:--\S+\s+)*)?(?:npx\s+)?(?:"
@@ -23,8 +33,11 @@ _TEST = re.compile(
 def _segments(cmd: str) -> list[str]:
     out = []
     for seg in _SPLIT.split(cmd[:2000]):
-        seg = _ENV.sub("", seg.strip())
-        if seg and not _CD.match(seg):
+        seg = seg.strip()
+        if _SKIP.match(seg):
+            continue
+        seg = _ENV.sub("", seg)
+        if seg and not _SKIP.match(seg):
             out.append(seg)
     return out
 
@@ -33,20 +46,35 @@ def is_test_command(cmd: str) -> bool:
     return any(_TEST.match(s) for s in _segments(cmd))
 
 
+def _look_segment(seg: str) -> bool:
+    seg = _NOISE.sub(" ", " " + seg).strip()
+    if _REDIRECT.search(seg):
+        return False
+    words = seg.split()
+    if not words:
+        return False
+    w = words[0]
+    if w == "git":
+        rest = words[1:]
+        while len(rest) >= 2 and rest[0] == "-C":
+            rest = rest[2:]
+        if not rest:
+            return False
+        if (rest[0], rest[1] if len(rest) > 1 else "") in _GIT_LOOK2:
+            return True
+        return rest[0] in _GIT_LOOK and not (set(rest[1:]) & _GIT_WRITE_FLAGS)
+    if w not in _LOOK_WORDS:
+        return False
+    if w == "sed" and any(re.match(r"^-[a-zA-Z]*i|^--in-place", t) for t in words[1:]):
+        return False
+    if w == "find" and ({"-delete", "-exec", "-execdir"} & set(words)):
+        return False
+    return True
+
+
 def is_look_command(cmd: str) -> bool:
     segs = _segments(cmd)
-    if not segs:
-        return False
-    for s in segs:
-        if _REDIRECT.search(s.replace("2>&1", "")):
-            return False
-        words = s.split()
-        if words[0] == "git":
-            if len(words) < 2 or words[1] not in _GIT_LOOK:
-                return False
-        elif words[0] not in _LOOK_WORDS:
-            return False
-    return True
+    return bool(segs) and all(_look_segment(s) for s in segs)
 
 
 def phase_of(ev: dict) -> str | None:
@@ -98,8 +126,8 @@ def chapters(events: list[dict], quiet: bool = False) -> list[dict]:
 
     def close():
         nonlocal cur, lead
-        if lead:  # segment with no labeled step: fall back to build
-            cur = {"phase": "build", "steps": lead, "prompt": pending_take()}
+        if lead:  # segment with no labeled step: chapter of "other"
+            cur = {"phase": "other", "steps": lead, "prompt": pending_take()}
             out.append(cur)
             lead = []
         cur = None
