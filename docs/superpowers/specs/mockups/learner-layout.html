@@ -1,0 +1,160 @@
+<style>
+.mc{background:#0d1117;color:#c9d1d9;font:13px/1.45 ui-sans-serif,system-ui,-apple-system;border-radius:10px;overflow:hidden;border:1px solid #30363d}
+.mc *{box-sizing:border-box}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.top{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid #21262d}
+.btn{border:1px solid #30363d;background:#161b22;color:#c9d1d9;border-radius:6px;padding:4px 9px;font-size:12px}
+.pick{flex:1;display:flex;align-items:center;gap:8px;border:1px solid #30363d;background:#161b22;border-radius:6px;padding:5px 10px}
+.dot{width:8px;height:8px;border-radius:50%;background:#3fb950;box-shadow:0 0 0 3px #3fb95033}
+.seg{display:flex;border:1px solid #30363d;border-radius:6px;overflow:hidden}
+.seg span{padding:4px 9px;font-size:12px}
+.seg .on{background:#bf5700;color:#fff}
+.body{display:grid;grid-template-columns:190px 1fr 250px;min-height:360px}
+.side{border-right:1px solid #21262d;padding:10px}
+.lab{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#8b949e;margin:6px 0}
+.ed{display:flex;flex-direction:column}
+.why{padding:8px 12px;border-bottom:1px solid #21262d;color:#d2a8ff}
+.code{flex:1;padding:8px 0;position:relative}
+.ln{display:flex;padding:0 12px}
+.ln i{width:28px;color:#484f58;font-style:normal}
+.ln.add{background:#2ea04326}
+.ln.hov{background:#388bfd26;outline:1px solid #388bfd66}
+.ask-dot{margin-left:auto;background:#bf5700;color:#fff;border-radius:10px;padding:0 7px;font-size:11px}
+.pop{position:absolute;left:150px;top:98px;width:300px;background:#f4ead8;color:#2b1a0a;border-radius:10px;padding:10px 12px;box-shadow:0 8px 24px #0008;font-size:12.5px}
+.pop b{color:#9a4600}
+.pop .term{display:inline-block;border-bottom:1px dashed #9a4600}
+.foot{border-top:1px solid #21262d;padding:8px 12px;display:flex;gap:8px;align-items:center}
+.tabsw{display:flex;border:1px solid #30363d;border-radius:6px;overflow:hidden;font-size:12px}
+.tabsw span{padding:4px 9px}
+.tabsw .on{background:#21262d;color:#fff}
+.in{flex:1;border:1px solid #30363d;background:#0d1117;border-radius:6px;padding:5px 9px;color:#8b949e}
+.story{border-left:1px solid #21262d;padding:10px;font-size:12px}
+.ch{margin-bottom:10px}
+.ch h4{margin:0 0 4px;font-size:12px;display:flex;gap:6px;align-items:center}
+.sw{width:9px;height:9px;border-radius:2px;display:inline-block}
+.ch p{margin:0 0 4px;color:#8b949e}
+.st{display:flex;gap:6px;align-items:baseline;margin:2px 0}
+.ok{color:#3fb950}.bad{color:#f85149}
+.time{border-top:1px solid #21262d;padding:8px 12px}
+.segs{display:flex;height:22px;border-radius:5px;overflow:hidden;font-size:11px}
+.segs div{display:flex;align-items:center;padding-left:6px;color:#0d1117;font-weight:600}
+.ticks{position:relative;height:10px;margin-top:3px}
+.ticks span{position:absolute;top:0;width:2px;height:8px;background:#8b949e}
+.ticks span.x{background:#f85149;height:10px}
+.ticks span.v{background:#3fb950;height:10px}
+.bubble{background:#f4ead8;color:#2b1a0a;border-radius:10px;padding:6px 9px;font-size:12px;max-width:330px}
+.drop{position:absolute;left:12px;top:44px;width:420px;background:#161b22;border:1px solid #30363d;border-radius:8px;padding:6px;box-shadow:0 12px 30px #000a;z-index:2}
+.row{display:flex;gap:8px;align-items:center;padding:5px 8px;border-radius:6px}
+.row.sel{background:#21262d}
+.row small{color:#8b949e;margin-left:auto}
+.sub{padding-left:26px;color:#8b949e;font-size:12px}
+</style>
+
+<h2>Mission Control, learner layout</h2>
+<p class="subtitle">One screen with all four upgrades. Fake data: someone asked Claude to "add a dark mode toggle". Look at the numbered spots, then pick how the session picker should work below.</p>
+
+<div class="mockup">
+<div class="mockup-header">Whole page</div>
+<div class="mockup-body" style="padding:0">
+<div class="mc" style="position:relative">
+  <div class="top">
+    <div class="pick"><span class="dot"></span><b>Add a dark mode toggle</b><span style="color:#8b949e">· my-app · 2 helpers</span><span style="margin-left:auto;color:#8b949e">▾ 3 working, 4 today</span></div>
+    <span style="color:#8b949e;font-size:12px">Bevo explains for</span>
+    <div class="seg"><span class="on">Beginner</span><span>Learner</span><span>Dev</span></div>
+    <span class="btn">Recap</span>
+    <span class="btn">Projects</span>
+  </div>
+
+  <div class="body">
+    <div class="side">
+      <div class="lab">① Files touched</div>
+      <div class="mono">src/<br>&nbsp; theme.js <span class="ok">+18</span><br>&nbsp; App.jsx <span class="ok">+6</span><br>tests/<br>&nbsp; theme.test.js <span class="ok">+22</span></div>
+      <div class="lab" style="margin-top:14px">Words you've seen</div>
+      <div style="font-size:12px;color:#8b949e">localStorage · state · test runner · prop</div>
+    </div>
+
+    <div class="ed">
+      <div class="why">✎ "Save the choice so it survives a reload."</div>
+      <div class="code mono">
+        <div class="ln"><i>1</i>export function getTheme() {</div>
+        <div class="ln add"><i>2</i>&nbsp; const saved = localStorage.getItem("theme");</div>
+        <div class="ln add hov"><i>3</i>&nbsp; return saved ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");<span class="ask-dot">? ask</span></div>
+        <div class="ln"><i>4</i>}</div>
+        <div class="ln"><i>5</i></div>
+        <div class="ln add"><i>6</i>export function setTheme(t) {</div>
+        <div class="ln add"><i>7</i>&nbsp; localStorage.setItem("theme", t);</div>
+        <div class="ln add"><i>8</i>}</div>
+        <div class="pop"><b>② Line 3, explained</b><br>If you picked a theme before, use it. If not, copy your computer's setting. <span class="term">??</span> means "use the left side unless it's empty".<div style="margin-top:6px;color:#6e5a44;font-size:11.5px">Ask a follow-up ↵</div></div>
+      </div>
+      <div class="foot">
+        <div class="tabsw"><span class="on">③ Ask Bevo</span><span>Nudge Claude</span></div>
+        <div class="in">Why not just store it in a variable?</div>
+        <span class="btn">Ask</span>
+      </div>
+    </div>
+
+    <div class="story">
+      <div class="lab">④ The story, by chapter</div>
+      <div class="ch"><h4><span class="sw" style="background:#79c0ff"></span>Explore · 6 steps</h4><p>Looked at how the app picks colors today and found no saved setting.</p></div>
+      <div class="ch"><h4><span class="sw" style="background:#d2a8ff"></span>Build · 4 steps</h4><p>Added a theme helper and wired a toggle button into the header.</p></div>
+      <div class="ch"><h4><span class="sw" style="background:#f0883e"></span>Test · 2 steps</h4>
+        <div class="st"><span class="bad">✗</span><span>Ran tests: 1 failed. <span style="color:#8b949e">"localStorage is not defined"</span></span></div></div>
+      <div class="ch"><h4><span class="sw" style="background:#ffa198"></span>Fix · 3 steps</h4>
+        <div class="st"><span class="ok">✓</span><span>Faked storage in the test, reran: 9 passed.</span></div></div>
+    </div>
+  </div>
+
+  <div class="time">
+    <div class="segs">
+      <div style="flex:6;background:#79c0ff">Explore</div><div style="flex:4;background:#d2a8ff">Build</div><div style="flex:2;background:#f0883e">Test</div><div style="flex:3;background:#ffa198">Fix</div>
+    </div>
+    <div class="ticks"><span style="left:3%"></span><span style="left:20%"></span><span style="left:45%"></span><span style="left:58%"></span><span class="x" style="left:72%"></span><span class="v" style="left:96%"></span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px">
+      <span style="font-size:12px;color:#8b949e">⑤ ⏮ ▶ &nbsp;step 9 / 15 · chapter Build</span>
+      <span class="bubble">🐂 Wrote a helper that remembers your theme. Now the toggle has somewhere to save it.</span>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+
+<div class="section" style="margin-top:14px">
+<h3>What's on it</h3>
+<p>① <b>Header picker</b> shows what the session is about (your first message), not the folder. ② <b>Hover any line</b> → "? ask" → Bevo explains that line in a card, at the chosen level, with a follow-up box. ③ The bottom box has two modes: <b>Ask Bevo</b> (default, never touches Claude) and <b>Nudge Claude</b>. ④ <b>Story grouped by chapter</b>, each with a one-line summary, and results with ✓ / ✗ plus the error. ⑤ <b>Timeline colored by chapter</b>, red and green ticks where steps failed or passed. Glossary words collect on the left; Recap is a button up top.</p>
+</div>
+
+<h3>How should the session picker open?</h3>
+<div class="cards">
+  <div class="card" data-choice="dropdown" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#0d1117;padding:10px;position:relative;min-height:190px">
+      <div class="mc" style="border:none;position:relative;min-height:170px">
+        <div class="pick" style="margin:0 0 6px"><span class="dot"></span><b>Add a dark mode toggle</b><span style="margin-left:auto;color:#8b949e">▴</span></div>
+        <div style="background:#161b22;border:1px solid #30363d;border-radius:8px;padding:6px">
+          <div class="lab" style="margin:2px 8px">Working now</div>
+          <div class="row sel"><span class="dot"></span>Add a dark mode toggle<small>my-app · 1m</small></div>
+          <div class="sub">↳ helper: write the tests</div>
+          <div class="row"><span class="dot"></span>Fix the login redirect<small>cram · 3m</small></div>
+          <div class="lab" style="margin:6px 8px 2px">Earlier today</div>
+          <div class="row" style="color:#8b949e">Explain hw2 question 4<small>2h</small></div>
+        </div>
+      </div>
+    </div>
+    <div class="card-body"><h3>A · Dropdown from the header</h3><p>Code keeps the full width. One click to switch, type to search. Helpers fold under their session. Older than a day hidden behind "Show older".</p></div>
+  </div>
+  <div class="card" data-choice="rail" onclick="toggleSelect(this)">
+    <div class="card-image" style="background:#0d1117;padding:10px;min-height:190px">
+      <div class="mc" style="border:none;display:grid;grid-template-columns:150px 1fr;min-height:170px">
+        <div style="border-right:1px solid #21262d;padding:6px;font-size:12px">
+          <div class="lab">Sessions</div>
+          <div class="row sel" style="padding:4px"><span class="dot"></span>Dark mode toggle</div>
+          <div class="sub" style="padding-left:18px">↳ write the tests</div>
+          <div class="row" style="padding:4px"><span class="dot"></span>Login redirect</div>
+          <div class="lab" style="margin-top:8px">Files</div>
+          <div class="mono" style="color:#8b949e">theme.js<br>App.jsx</div>
+        </div>
+        <div style="padding:8px;color:#8b949e" class="mono">code…</div>
+      </div>
+    </div>
+    <div class="card-body"><h3>B · Always-visible left rail</h3><p>See every working session at a glance and spot a new one appear. Costs code width and squeezes the file tree, rough on a laptop.</p></div>
+  </div>
+</div>
