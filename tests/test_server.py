@@ -815,3 +815,21 @@ def test_recap_save_and_config(tmp_path, monkeypatch):
         assert c.post(f"/api/recap/save?key={key}", headers=ORIGIN, json=big).status_code == 422
         assert c.post(f"/api/recap/save?key={key}", headers=ORIGIN, json={"session_id": "../x", "markdown": "a"}).status_code == 422
         assert c.post(f"/api/recap/save?key={key}", json=body).status_code == 403
+
+
+def test_recap_save_empty_slug_title(tmp_path, monkeypatch):
+    from datetime import date
+    with served(tmp_path) as (c, key, log, ORIGIN):
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        monkeypatch.setenv("MC_VAULT", str(vault))
+        proj = tmp_path / "projects" / "proj"
+        (proj / "s2.jsonl").write_text(json.dumps(
+            {"type": "user", "sessionId": "s2", "cwd": "", "message": {"role": "user", "content": "!!!"}}) + "\n")
+        for _ in range(60):
+            if any(s["id"] == "s2" for s in c.get(f"/api/sessions?key={key}").json()):
+                break
+            time.sleep(0.1)
+        r = c.post(f"/api/recap/save?key={key}", headers=ORIGIN, json={"session_id": "s2", "markdown": "m"})
+        p = Path(r.json()["path"])
+        assert p.parent == vault / "mission-control" and p.name == f"{date.today()}-session.md"

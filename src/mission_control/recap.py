@@ -38,13 +38,14 @@ def slug(title: str) -> str:
 def save(markdown: str, title: str, day: date, vault: Path) -> Path:
     d = Path(vault) / "mission-control"
     d.mkdir(parents=True, exist_ok=True)
+    masked = mask_text(markdown)
     base = f"{day}-{slug(title) or 'session'}"
     n = 1
     while True:
         p = d / (f"{base}.md" if n == 1 else f"{base}-{n}.md")
         try:
             with open(p, "x", encoding="utf-8") as f:
-                f.write(mask_text(markdown))
+                f.write(masked)
             return p
         except FileExistsError:
             n += 1
@@ -95,10 +96,14 @@ def recap_input(title: str, chapters: list[dict], summaries: dict[str, str], res
 
 def ensure_sections(text: str) -> str:
     text = text.strip()
-    pos = [text.find(h) for h in HEADINGS]
-    if all(p >= 0 for p in pos) and pos == sorted(pos):
-        return text
-    return "## Recap\n\n" + text
+    pos, start = [], 0
+    for h in HEADINGS:
+        m = re.compile(rf"^{re.escape(h)}\s*$", re.M).search(text, start)
+        if not m:
+            return "## Recap\n\n" + text
+        pos.append(m.start())
+        start = m.end()
+    return text
 
 
 async def make(system: str, material: str, model: str) -> str:

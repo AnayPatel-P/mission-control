@@ -14,8 +14,10 @@ def _no_real_claude(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _no_real_vault(monkeypatch, tmp_path_factory):
+def _no_real_vault(monkeypatch, tmp_path):
     # Never see or write the real second-brain vault: point home at an empty dir (tests set MC_VAULT to opt in).
     from pathlib import Path
     monkeypatch.delenv("MC_VAULT", raising=False)
-    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path_factory.mktemp("home")))
+    fake_home = tmp_path / "fake-home"
+    fake_home.mkdir()
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))

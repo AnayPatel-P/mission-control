@@ -49,3 +49,12 @@ def test_ensure_sections():
     good = "\n".join(recap.HEADINGS)
     assert recap.ensure_sections(good) == good
     assert recap.ensure_sections("just text").startswith("## Recap\n\njust text")
+
+
+def test_ensure_sections_whole_lines_and_preamble():
+    changed = "\n".join(h + " changed" if h == "## Files" else h for h in recap.HEADINGS)
+    assert recap.ensure_sections(changed).startswith("## Recap")
+    h3 = "\n".join("#" + h if h == "## Files" else h for h in recap.HEADINGS)
+    assert recap.ensure_sections(h3).startswith("## Recap")
+    ok = "Here you go.\n\n" + "\n".join(recap.HEADINGS)
+    assert recap.ensure_sections(ok) == ok
