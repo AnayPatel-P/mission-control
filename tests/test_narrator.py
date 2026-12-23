@@ -348,3 +348,29 @@ async def test_run_claude_uses_safe_flags(monkeypatch):
     assert a[a.index("--model") + 1] == "sonnet" and a[a.index("--tools") + 1] == ""
     assert a[a.index("--system-prompt") + 1] == "SYS"
     assert "CLAUDECODE" not in got["env"] and got["stdin"] == b"hello"
+
+
+async def test_run_claude_reaps_process_on_timeout(monkeypatch):
+    import mission_control.narrator as nm
+    got = {"killed": False, "waited": False}
+
+    class Proc:
+        returncode = None
+
+        async def communicate(self, data):
+            await asyncio.sleep(10)
+
+        def kill(self):
+            got["killed"] = True
+
+        async def wait(self):
+            got["waited"] = True
+
+    async def fake_exec(*args, **kw):
+        return Proc()
+
+    monkeypatch.setattr(nm, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(nm.asyncio, "create_subprocess_exec", fake_exec)
+    with pytest.raises(asyncio.TimeoutError):
+        await nm.run_claude("S", "u", "sonnet", 0.05)
+    assert got == {"killed": True, "waited": True}

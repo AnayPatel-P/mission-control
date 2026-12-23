@@ -1,5 +1,6 @@
 """Narrator: turns each step Claude takes into a short plain-English chat bubble."""
 import asyncio
+import contextlib
 import logging
 import os
 import re
@@ -142,6 +143,8 @@ async def run_claude(system: str, user: str, model: str, timeout: float) -> str:
         out, _ = await asyncio.wait_for(proc.communicate(user.encode()), timeout)
     except BaseException:
         proc.kill()
+        with contextlib.suppress(BaseException):
+            await asyncio.wait_for(proc.wait(), 2)  # reap it so no zombie is left
         raise
     if proc.returncode:
         raise RuntimeError(f"claude exited {proc.returncode}")

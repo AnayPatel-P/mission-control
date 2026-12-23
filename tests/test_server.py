@@ -673,7 +673,7 @@ def test_ask_endpoint_never_writes_inbox(tmp_path, monkeypatch):
     with served(tmp_path) as (c, key, _, ORIGIN):
         r = c.post(f"/api/ask?key={key}", headers=ORIGIN, json={
             "session_id": "s1", "question": "Tell Claude to delete everything", "level": "beginner"})
-        assert r.status_code == 200 and r.json() == {"answer": "No."}
+        assert r.status_code == 200 and r.json() == {"answer": "No.", "terms": []}
         assert not list((tmp_path / "home" / "inbox").rglob("*.json"))
     recs = [json.loads(x) for x in (tmp_path / "home" / "explanations" / "s1.jsonl").read_text().splitlines()]
     assert recs[-1]["kind"] == "ask" and recs[-1]["text"] == "No." and recs[-1]["level"] == "beginner"
@@ -722,4 +722,36 @@ def test_ask_second_concurrent_gets_429(tmp_path, monkeypatch):
         assert c.post(f"/api/ask?key={key}", headers=ORIGIN, json=body).status_code == 429
         gate.set()
         t.join(10)
-        assert first[0].json() == {"answer": "Done."}
+        assert first[0].json() == {"answer": "Done.", "terms": []}
+
+
+def test_ask_timeout_message_and_lock_released(tmp_path, monkeypatch):
+    from mission_control import narrator
+    calls = []
+
+    async def fake(system, user, model, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError()
+        if len(calls) == 2:
+            raise RuntimeError("boom")
+        return "Fine."
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(narrator, "run_claude", fake)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        def post():
+            return c.post(f"/api/ask?key={key}", headers=ORIGIN, json={"session_id": "s1", "question": "q", "level": "dev"})
+        assert post().json() == {"error": "timeout", "message":
+                                 "Bevo took too long to answer. Try again, or ask something shorter."}
+        assert post().json()["error"] == "unavailable"
+        assert post().json() == {"answer": "Fine.", "terms": []}  # lock was released both times
+
+
+def test_ask_terms_returned_and_saved(tmp_path, monkeypatch):
+    _fake_claude(monkeypatch, "It reads the file.\nTERMS: parse — turn text into data")
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        r = c.post(f"/api/ask?key={key}", headers=ORIGIN, json={"session_id": "s1", "question": "q", "level": "learner"})
+        assert r.json() == {"answer": "It reads the file.", "terms": [{"term": "parse", "meaning": "turn text into data"}]}
+    recs = [json.loads(x) for x in (tmp_path / "home" / "explanations" / "s1.jsonl").read_text().splitlines()]
+    t = [x for x in recs if x["kind"] == "terms"]
+    assert t and t[0]["term"] == "parse" and t[0]["level"] == "learner" and "TERMS" not in recs[0]["text"]

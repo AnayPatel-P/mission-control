@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from . import ask, chapters, explanations, inbox, repos
 from .mask import mask_text
 from .opener import QUIET_S, AutoOpener
+from . import narrator as narrator_mod
 from .narrator import Narrator
 from .watch import Watcher
 
@@ -434,10 +435,14 @@ def create_app(
                                         [t.model_dump() for t in body.history], ask.model())
             except ask.AskUnavailable:
                 return {"error": "unavailable", "message": ask.UNAVAILABLE}
-            text = mask_text(text)
-            save(body.session_id, {"kind": "ask", "tool_use_id": body.tool_use_id, "agent_id": body.agent_id,
-                                   "question": body.question, "text": text, "level": body.level})
-            return {"answer": text}
+            except ask.AskTimeout:
+                return {"error": "timeout", "message": ask.TIMED_OUT}
+            text, found = narrator_mod.split_terms(mask_text(text))
+            terms = [{"term": mask_text(t["term"]), "meaning": mask_text(t["meaning"])} for t in found]
+            base = {"tool_use_id": body.tool_use_id, "agent_id": body.agent_id, "level": body.level}
+            save(body.session_id, {**base, "kind": "ask", "question": body.question, "text": text})
+            save_terms(body.session_id, terms, base)
+            return {"answer": text, "terms": terms}
 
     def repo_path(repo_id: str) -> Path:
         if code_root is None or not re.match(repos.REPO_RE, repo_id):
