@@ -58,6 +58,19 @@ export function chapterRuns() {
   return runs;
 }
 
+// The line of a failed command's output that says why: skip the leading "Exit code N", prefer
+// the last line that names an error, else the last line. Cut to about 160 characters.
+const FAIL_WORDS = /error|fail|exception|assert|invalid|not found|denied|traceback/i;
+const TALLY = /^[=\s]*\d+ (?:failed|passed|errors?)\b/i; // a test runner's count line, e.g. "1 failed, 4 passed"
+export function failLine(r) {
+  const lines = (r?.output_tail || "").split("\n");
+  if (/^\s*Exit code \d+\s*$/.test(lines[0] || "")) lines.shift();
+  const full = lines.filter((x) => x.trim());
+  const line = (full.findLast((x) => FAIL_WORDS.test(x) && !TALLY.test(x)) || full[full.length - 1] || "").trim();
+  return line.length > 160 ? line.slice(0, 159) + "…" : line;
+}
+export const failLabel = (r) => `failed${r.exit_code != null ? ` (exit ${r.exit_code})` : ""}`;
+
 export function resultMark(r) {
   if (!r) return null;
   if (r.stopped) return { cls: "stop", sym: "stopped", sr: "" };

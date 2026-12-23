@@ -1,4 +1,4 @@
-import { S, $, el, BUDGET_MS, DELETE_PAUSE_MS, reduceMotion, splitLines, langOf, highlight, resultMark } from "./state.js";
+import { S, $, el, BUDGET_MS, DELETE_PAUSE_MS, reduceMotion, splitLines, langOf, highlight, resultMark, failLine } from "./state.js";
 import { cancel, show, pump } from "./timeline.js";
 
 // ---------- code pane: typing replay, diffs, Bash cards ----------
@@ -205,6 +205,8 @@ export function renderBash(it) {
   if (m.sr) head.append(el("span", "sr", m.sr));
   head.append(el("span", null, r.stopped ? " Stopped before it finished" : r.ok ? " Finished" : ` Failed${r.exit_code != null ? ` (exit code ${r.exit_code})` : ""}`));
   out.append(head);
+  const why = !r.ok && !r.stopped && failLine(r);
+  if (why) out.append(el("p", "ran-why", why));
   if (r.output_tail) out.append(el("pre", "ran-tail", r.output_tail));
   code.replaceChildren(row, out);
 }

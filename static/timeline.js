@@ -140,7 +140,7 @@ export function ingest(ev, live) {
   if (ev.type === "result") {
     if (tid) S.results.set(tid, ev);
     if (live) {
-      if (ev.ok === false && !ev.stopped) setRobotState("squint");
+      if (ev.ok === false || ev.stopped) setRobotState("squint");
       const cur = S.items[S.cursor];
       if (cur?.tid === tid && $("code").dataset.bash === tid) renderBash(cur); // the card on screen gets its outcome
       renderTimeline();

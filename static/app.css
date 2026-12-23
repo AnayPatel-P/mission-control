@@ -196,6 +196,7 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: .55; }
 .mark.stop { color: var(--muted); font-weight: 400; font-style: italic; }
 .log-res { display: flex; gap: 6px; align-items: baseline; margin: -2px 6px 4px calc(2.2em + 12px); font-size: 0.75rem; min-width: 0; }
 .log-err { min-width: 0; color: var(--muted); font-family: var(--mono); font-size: 0.6875rem; overflow-wrap: anywhere; }
+.log-fail { flex: none; color: var(--del); font-size: 0.6875rem; }
 .log-out { min-width: 0; flex: 1; }
 .log-out summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; list-style: none; }
 .log-out summary::-webkit-details-marker { display: none; }
@@ -211,6 +212,7 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: .55; }
 .ran-out.ok { border-left-color: var(--add); }
 .ran-out.bad { border-left-color: var(--del); }
 .ran-res { margin: 0; font-family: var(--sans); font-size: 0.75rem; color: var(--text-hi); }
+.ran-why { margin: 4px 0 0; font: 0.75rem/1.5 var(--mono); color: var(--text-hi); overflow-wrap: anywhere; }
 .ran-tail { margin: 4px 0 0; font: 0.71875rem/1.55 var(--mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 700px) {

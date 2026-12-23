@@ -1,4 +1,4 @@
-import { S, $, el, sessionName, itemLabel, chapterRuns, phaseName, resultMark } from "./state.js";
+import { S, $, el, sessionName, itemLabel, chapterRuns, phaseName, resultMark, failLine, failLabel } from "./state.js";
 import { jump } from "./timeline.js";
 
 // ---------- story: every step with its explanation ----------
@@ -65,20 +65,19 @@ function stepRow(it, i, btns) {
   if (m) {
     const res = el("div", `log-res ${m.cls}`);
     const mark = el("span", `mark ${m.cls}`, m.sym);
-    const lines = (r.output_tail || "").split("\n").filter((x) => x.trim());
-    if (r.ok || r.stopped || !lines.length) {
-      res.append(mark);
-      if (m.sr) res.append(el("span", "sr", m.sr));
-      if (!r.ok && !r.stopped) res.append(el("span", "log-err", r.exit_code != null ? `exit code ${r.exit_code}` : "failed"));
-    } else if (lines.length === 1) {
-      res.append(mark, el("span", "sr", m.sr), el("span", "log-err", lines[0]));
+    const why = r.ok || r.stopped ? "" : failLine(r);
+    const more = (r.output_tail || "").trim().split("\n").length > 1;
+    const label = () => [mark, ...(m.sr ? [el("span", "sr", m.sr)] : []), ...(r.ok || r.stopped ? [] : [el("span", "log-fail", failLabel(r))]),
+      ...(why ? [el("span", "log-err", why)] : [])];
+    if (r.ok || r.stopped || !more) {
+      res.append(...label());
     } else {
       const key = S.tab.sid + "|" + it.tid;
       const d = el("details", "log-out");
       d.open = opened.has(key);
       d.addEventListener("toggle", () => (d.open ? opened.add(key) : opened.delete(key)));
       const sum = el("summary");
-      sum.append(mark, el("span", "sr", m.sr), el("span", "log-err", lines[0]));
+      sum.append(...label());
       d.append(sum, el("pre", null, r.output_tail));
       res.append(d);
     }
