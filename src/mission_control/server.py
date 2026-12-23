@@ -21,7 +21,6 @@ from . import ask, chapters, explanations, inbox, repos
 from . import narrator as narrator_mod
 from .mask import mask_text
 from .opener import QUIET_S, AutoOpener
-from .narrator import Narrator
 from .watch import Watcher
 
 SUBAGENT_NUDGES: bool = True
@@ -130,7 +129,7 @@ def create_app(
         save_terms(b["session_id"], b["terms"], base)
         fan_out(b)
 
-    narrator = Narrator(post_bubble, backend=narrator_backend, client=narrator_client)
+    narrator = narrator_mod.Narrator(post_bubble, backend=narrator_backend, client=narrator_client)
 
     opener = (
         AutoOpener(lambda sid: f"http://127.0.0.1:{port}/?key={key}#session={sid}", lambda: len(clients), launch=open_page, quiet_s=open_quiet_s)
