@@ -1,6 +1,7 @@
 """Ask Bevo: answer one question about the code on screen, from what the page already holds."""
 import logging
 import os
+import re
 
 from . import narrator
 from .mask import mask_text
@@ -35,9 +36,13 @@ class AskTimeout(Exception):
     pass
 
 
+_FENCE_TAG = re.compile(r"(?i)<\s*/?\s*(context|turn)\b[^>]*>")
+
+
 def _fence(tag: str, text: str) -> str:
-    for t in ("context", "turn"):
-        text = text.replace(f"<{t}>", "").replace(f"</{t}>", "")
+    prev = None
+    while prev != text:  # repeat: removing one tag can join the pieces of another
+        prev, text = text, _FENCE_TAG.sub("", text)
     return f"<{tag}>\n{text}\n</{tag}>"
 
 

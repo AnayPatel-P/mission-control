@@ -18,9 +18,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import ask, chapters, explanations, inbox, repos
+from . import narrator as narrator_mod
 from .mask import mask_text
 from .opener import QUIET_S, AutoOpener
-from . import narrator as narrator_mod
 from .narrator import Narrator
 from .watch import Watcher
 

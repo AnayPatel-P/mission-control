@@ -143,7 +143,7 @@ async def run_claude(system: str, user: str, model: str, timeout: float) -> str:
         out, _ = await asyncio.wait_for(proc.communicate(user.encode()), timeout)
     except BaseException:
         proc.kill()
-        with contextlib.suppress(BaseException):
+        with contextlib.suppress(Exception, asyncio.TimeoutError):
             await asyncio.wait_for(proc.wait(), 2)  # reap it so no zombie is left
         raise
     if proc.returncode:
