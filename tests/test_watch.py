@@ -106,6 +106,7 @@ def test_history(tmp_path):
     h = w.history("s1")
     assert [e["ts"] for e in h] == sorted(e["ts"] for e in h)
     assert any(e["agent_id"] == "a1" for e in h)
+    h = [e for e in h if e["type"] != "prompt"]
     assert h[0]["type"] == "edit" and h[0]["agent_id"] == "main"
 
 
@@ -223,3 +224,37 @@ def test_bad_meta_line_keeps_batch(tmp_path):
     w = Watcher(tmp_path, got.append)
     w.scan()
     assert [e["type"] for e in got] == ["bash"]
+
+
+def test_session_title_falls_back_to_folder(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "s1.jsonl").write_text(
+        '{"type":"user","cwd":"/x/my-app","message":{"content":"<system-reminder>only</system-reminder>"}}\n'
+    )
+    w = Watcher(tmp_path, lambda e: None)
+    w.scan()
+    assert w.sessions()[0]["title"] == "my-app"
+
+
+def test_title_skips_wrapper_only_message(tmp_path):
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "s1.jsonl").write_text(
+        '{"type":"user","message":{"content":"<system-reminder>only</system-reminder>"}}\n'
+        '{"type":"user","message":{"content":"Real ask"}}\n'
+    )
+    w = Watcher(tmp_path, lambda e: None)
+    w.scan()
+    assert w.sessions()[0]["title"] == "Real ask"
+
+
+def test_helper_titles(tmp_path):
+    import json
+
+    w, _, _ = setup(tmp_path)
+    sub = tmp_path / "proj" / "s1" / "subagents" / "agent-a1.jsonl"
+    first = {"type": "user", "isSidechain": True, "agentId": "a1", "message": {"content": "Write the tests"}}
+    sub.write_text(json.dumps(first) + "\n" + sub.read_text())
+    w.scan()
+    assert w.sessions()[0]["agent_titles"]["a1"] == "Write the tests"

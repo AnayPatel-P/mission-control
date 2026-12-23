@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from mission_control.events import LogParser
+from mission_control.events import LogParser, clean_title
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -10,7 +10,7 @@ def parse(name="main.jsonl", agent="main"):
     p = LogParser("s1", agent)
     out = []
     for line in (FIX / name).read_text().splitlines():
-        out.extend(p.feed(line))
+        out.extend(e for e in p.feed(line) if e["type"] != "prompt")
     return out
 
 
@@ -270,3 +270,40 @@ def test_bash_content_as_text_blocks():
     p = LogParser("s1", "main")
     evs = _bash_pair(p, [{"type": "text", "text": "Exit code 2\nboom"}], is_error=True)
     assert evs[0]["exit_code"] == 2 and evs[0]["ok"] is False and "boom" in evs[0]["output_tail"]
+
+
+def test_clean_title_strips_tag_blocks():
+    assert clean_title("<system-reminder>x\ny</system-reminder>\n  Add a dark mode toggle") == "Add a dark mode toggle"
+
+
+def test_clean_title_strips_command_and_paste_wrappers():
+    assert clean_title("<command-name>/vet</command-name> Fix login") == "Fix login"
+
+
+def test_clean_title_only_tags_is_empty():
+    assert clean_title("<system-reminder>only</system-reminder>") == ""
+
+
+def test_clean_title_limit_and_mask():
+    assert len(clean_title("word " * 50)) <= 60
+    assert "AKIAIOSFODNN7EXAMPLE" not in clean_title("key AKIAIOSFODNN7EXAMPLE ok")
+
+
+def test_clean_title_adversarial_is_fast():
+    import time
+
+    for s in ("<a" * 50000, "<a>" * 33000, "<a " + "x" * 100000, "<system-reminder>" * 6000):
+        t = time.time()
+        clean_title(s)
+        assert time.time() - t < 0.05
+
+
+def test_prompt_event_emitted():
+    import json
+
+    p = LogParser("s1", "main")
+    line = lambda c: json.dumps({"type": "user", "timestamp": "t", "message": {"content": c}})
+    evs = p.feed(line("Add tests")) + p.feed(line([{"type": "text", "text": "<system-reminder>r</system-reminder>"}]))
+    evs += p.feed(line([{"type": "tool_result", "tool_use_id": "x", "content": "ok"}]))
+    assert [(e["type"], e["text"]) for e in evs] == [("prompt", "Add tests")]
+    assert evs[0]["session_id"] == "s1" and evs[0]["tool_use_id"] == ""

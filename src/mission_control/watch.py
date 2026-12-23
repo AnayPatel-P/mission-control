@@ -5,8 +5,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .events import LogParser
-from .mask import mask_text
+from .events import LogParser, clean_title, user_text
 
 ACTIVE_SECS = 120
 MAX_EDIT_TEXT = 200_000
@@ -70,7 +69,7 @@ class Watcher:
             f = self._files.get(path)
             if f is None:
                 f = self._files[path] = _File(path, sid, aid, proj, self.max_events, self.pending_ttl)
-                self._meta.setdefault(sid, {"project": proj, "cwd": "", "branch": "", "title": ""})
+                self._meta.setdefault(sid, {"project": proj, "cwd": "", "branch": "", "title": "", "agent_titles": {}})
             seen.add(path)
             f.mtime = st.st_mtime
             if st.st_size < f.offset:
@@ -135,11 +134,11 @@ class Watcher:
             m["cwd"] = m["cwd"] or o.get("cwd") or ""
             m["branch"] = m["branch"] or o.get("gitBranch") or ""
             if not m["title"] and o.get("type") == "user":
-                c = (o.get("message") or {}).get("content")
-                if isinstance(c, list):
-                    c = " ".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
-                if isinstance(c, str) and c.strip():
-                    m["title"] = mask_text(c.strip())[:60]
+                m["title"] = clean_title(user_text((o.get("message") or {}).get("content")))
+        elif o.get("type") == "user" and f.agent_id not in m["agent_titles"]:
+            t = clean_title(user_text((o.get("message") or {}).get("content")))
+            if t:
+                m["agent_titles"][f.agent_id] = t
 
     def sessions(self) -> list[dict]:
         now = time.time()
@@ -148,7 +147,8 @@ class Watcher:
             fs = [f for f in self._files.values() if f.parser.session_id == sid]
             last = max(f.mtime for f in fs)
             agents = sorted({f.agent_id for f in fs}, key=lambda a: (a != "main", a))
-            out.append({"id": sid, **m, "active": now - last < ACTIVE_SECS, "last_change": last, "agents": agents})
+            title = m["title"] or Path(m["cwd"]).name or m["project"]
+            out.append({"id": sid, **m, "title": title, "agent_titles": dict(m["agent_titles"]), "active": now - last < ACTIVE_SECS, "last_change": last, "agents": agents})
         return sorted(out, key=lambda s: -s["last_change"])
 
     def history(self, session_id: str) -> list[dict]:

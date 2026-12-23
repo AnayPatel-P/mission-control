@@ -8,6 +8,22 @@ EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
 STEP_TOOLS = {"Read": "file_path", "Grep": "pattern", "Glob": "pattern", "WebFetch": "url",
               "WebSearch": "query", "Task": "description", "Agent": "description"}
 
+# Injected wrappers (<system-reminder>, <command-name>, ...) are not what the person typed.
+# Anchored at "<", name and attrs bounded, run on a bounded slice, so adversarial text stays cheap.
+_TAG_BLOCK = re.compile(r"<([A-Za-z][\w-]{0,40})(?:\s[^<>]{0,200})?>.*?</\1>", re.DOTALL)
+
+
+def clean_title(text: str, limit: int = 60) -> str:
+    text = _TAG_BLOCK.sub(" ", text[:4000])
+    text = " ".join(text.split())
+    return mask_text(text)[:limit].rstrip()
+
+
+def user_text(content) -> str:
+    if isinstance(content, list):
+        content = " ".join(b.get("text") or "" for b in content if isinstance(b, dict) and b.get("type") == "text")
+    return content if isinstance(content, str) else ""
+
 
 class LogParser:
     def __init__(self, session_id: str, agent_id: str, pending_ttl: int = 500):
@@ -113,11 +129,16 @@ class LogParser:
             isinstance(content, list) and any(isinstance(b, dict) and b.get("type") == "text" for b in content)
         ):
             self._note = ""  # a new prompt: the last turn's note no longer describes what comes next
-        if not isinstance(content, list):
-            return []
         ts = obj.get("timestamp") or ""
-        res = obj.get("toolUseResult")
         out = []
+        text = clean_title(user_text(content), 120)
+        if text:
+            ev = self._base("prompt", "", ts)
+            ev["text"] = text
+            out.append(ev)
+        if not isinstance(content, list):
+            return out
+        res = obj.get("toolUseResult")
         for b in content:
             if not isinstance(b, dict) or b.get("type") != "tool_result":
                 continue
