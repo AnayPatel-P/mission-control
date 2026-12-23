@@ -8,15 +8,32 @@ EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
 STEP_TOOLS = {"Read": "file_path", "Grep": "pattern", "Glob": "pattern", "WebFetch": "url",
               "WebSearch": "query", "Task": "description", "Agent": "description"}
 
-# Injected wrappers (<system-reminder>, <command-name>, ...) are not what the person typed.
-# Anchored at "<", name and attrs bounded, run on a bounded slice, so adversarial text stays cheap.
-_TAG_BLOCK = re.compile(r"<([A-Za-z][\w-]{0,40})(?:\s[^<>]{0,200})?>.*?</\1>", re.DOTALL)
+# Injected wrappers (<system-reminder>, <command-name>, <scheduled-task>, ...) are not what the person typed.
+# Leading blocks are skipped with a linear scan: an opening tag, then str.find for its close.
+_OPEN = re.compile(r"<([A-Za-z][\w-]{0,40})(?=[\s>])")
+_NAME_ATTR = re.compile(r'\sname="([^"\n]{1,80})"')
 
 
 def clean_title(text: str, limit: int = 60) -> str:
-    text = _TAG_BLOCK.sub(" ", text[:4000])
-    text = " ".join(text.split())
-    return mask_text(text)[:limit].rstrip()
+    i, n, sched = 0, len(text), ""
+    while True:
+        while i < n and text[i].isspace():
+            i += 1
+        m = _OPEN.match(text, i)
+        if not m:
+            break
+        gt = text.find(">", m.end(), m.end() + 2000)
+        close = text.find(f"</{m.group(1)}>", gt + 1) if gt >= 0 else -1
+        if close < 0:
+            break
+        if m.group(1) == "scheduled-task" and not sched:
+            nm = _NAME_ATTR.search(text, m.end(), gt)
+            sched = nm.group(1) if nm else ""
+        i = close + len(m.group(1)) + 3
+    rest = " ".join(text[i : i + 4000].split())
+    if not rest and sched:
+        rest = f"Scheduled: {sched}"
+    return mask_text(rest)[:limit].rstrip()
 
 
 def user_text(content) -> str:

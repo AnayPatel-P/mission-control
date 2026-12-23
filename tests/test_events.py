@@ -307,3 +307,27 @@ def test_prompt_event_emitted():
     evs += p.feed(line([{"type": "tool_result", "tool_use_id": "x", "content": "ok"}]))
     assert [(e["type"], e["text"]) for e in evs] == [("prompt", "Add tests")]
     assert evs[0]["session_id"] == "s1" and evs[0]["tool_use_id"] == ""
+
+
+def test_clean_title_long_reminder_block():
+    text = "<system-reminder>" + ("background line\n" * 700) + "</system-reminder>\n\nFix the login redirect"
+    assert len(text) > 10_000
+    assert clean_title(text) == "Fix the login redirect"
+
+
+def test_clean_title_scheduled_task():
+    text = '<scheduled-task name="daily-memory" file="/x/SKILL.md">\n' + "run it\n" * 300 + "</scheduled-task>"
+    assert clean_title(text) == "Scheduled: daily-memory"
+    assert clean_title(text, 120) == "Scheduled: daily-memory"
+
+
+def test_clean_title_unclosed_tag_is_left():
+    assert clean_title("<system-reminder>never closed").startswith("<system-reminder>")
+
+
+def test_clean_title_many_blocks_fast():
+    import time
+
+    t = time.time()
+    assert clean_title("<a>x</a>" * 40000 + "hello") == "hello"
+    assert time.time() - t < 0.05
