@@ -4,25 +4,46 @@ import re
 _IGNORED_PROMPTS = ("[Request interrupted by user", "This session is being continued from a previous conversation")
 _EXPLORE_TOOLS = {"Read", "Grep", "Glob", "WebFetch", "WebSearch"}
 _HELPER_TOOLS = {"Task", "Agent"}
+_MAX_CMD = 4000
 _LOOK_WORDS = {
-    "ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "tree", "pwd", "echo", "printf", "sed", "awk",
-    "sort", "uniq", "cut", "jq", "which", "file", "stat", "du", "diff", "readlink", "realpath", "basename",
-    "dirname", "date", "env", "test", "[", "column", "nl", "less", "more",
+    "ls", "cat", "head", "tail", "wc", "grep", "rg", "find", "tree", "pwd", "echo", "printf", "sed",
+    "uniq", "cut", "jq", "which", "file", "stat", "du", "diff", "readlink", "realpath", "basename",
+    "dirname", "env", "test", "[", "column", "nl",
 }
 _GIT_LOOK = {"status", "log", "diff", "show", "branch", "rev-parse", "remote", "ls-files", "blame", "grep"}
 _GIT_LOOK2 = {("worktree", "list"), ("stash", "list")}
 _GIT_WRITE_FLAGS = {"-d", "-D", "-m", "-M", "-c", "-C", "--delete", "add", "remove", "rm", "rename", "set-url"}
+_GIT_BRANCH_OK = {"-a", "-r", "-v", "-vv", "--list", "--show-current"}
+_FIND_DENY = ("-delete", "-exec", "-execdir", "-fprint", "-fls", "-ok", "-fprintf")
 
 _SPLIT = re.compile(r"&&|\|\||;|\||\n")
 _ENV = re.compile(r"^(?:[A-Za-z_]\w{0,40}=\S{0,200}\s+){1,10}")
+_ENV_CMD = re.compile(r"^env\s+(?:(?:-\S{1,20}|[A-Za-z_]\w{0,40}=\S{0,200})\s+){0,10}")
 _NOISE = re.compile(r"\s(?:\d?>\s?/dev/null|2>&1|>&2|&>\s?/dev/null)(?=\s|$)")
 _SKIP = re.compile(
     r"^(?:cd(?:\s+\S{1,300})?|set(?:\s+\S{1,40}){0,5}|export\b.{0,300}|[A-Za-z_]\w{0,40}=\S{0,300}"
-    r"|•••masked•••|true|sleep\s+[\d.]{1,8}[smh]?)$"
+    r"|•••masked•••|true|sleep\s+[\d.]{1,8}[smh]?"
+    r"|done|fi|do|then|else|esac)$"
 )
+_LOOP_HEAD = re.compile(r"^(?:for|while|until|if|elif)\s")
+_LOOP_LEAD = re.compile(r"^(?:do|then|else)\s+")
+_SUBST = re.compile(r"\$\(|`|<\(|>\(")
 _REDIRECT = re.compile(r"(?<![0-9&=-])>")
-_HEREDOC = re.compile(r"<<-?\s{0,3}['\"]?(\w{1,30})['\"]?")
+_HEREDOC = re.compile(
+    r"(?<=[\sA-Za-z_])<<-?\s{0,3}(?:'([A-Za-z_]\w{0,29})'|\"([A-Za-z_]\w{0,29})\"|([A-Za-z_]\w{0,29}))"
+)
 _WRITE_WORDS = {"tee", "cp", "mv", "mkdir", "rm", "touch", "ln", "chmod", "patch"}
+_SED_LOOK = re.compile(
+    r"^sed\s+-n\s+(?:(['\"])(?:\d+|\$|/[^/'\"]{1,80}/)?(?:,(?:\d+|\$|/[^/'\"]{1,80}/))?p\1"
+    r"|(?:\d+|\$)(?:,(?:\d+|\$))?p)(?:\s|$)"
+)
+_SED_INPLACE = re.compile(r"^-[a-zA-Z]*i|^--in-place")
+_RUN_WORDS = {
+    "python", "python3", "node", "ruby", "bash", "sh", "zsh", "npx", "curl", "wget", "gh", "fly", "flyctl",
+    "vercel", "ssh", "scp", "rsync", "pip", "pip3", "brew",
+}
+_RUN_GIT = {"commit", "push", "pull", "fetch", "merge", "rebase", "tag"}
+_RUN_PKG = re.compile(r"^(?:npm|pnpm|yarn)\s+(?:install|i|add|ci)\b")
 _TEST = re.compile(
     r"^(?:uv\s+run\s+(?:--\S+\s+)*)?(?:npx\s+)?(?:"
     r"pytest|py\.test|vitest|jest|python3?\s+-m\s+pytest"
@@ -33,34 +54,43 @@ _TEST = re.compile(
 
 
 def _strip_heredocs(cmd: str) -> str:
-    """Drop heredoc bodies so their text is not read as commands."""
-    out, pos = [], 0
+    """Drop heredoc bodies so their text is not read as commands. Unterminated: keep everything."""
+    out, pos, search = [], 0, 0
     while True:
-        m = _HEREDOC.search(cmd, pos)
+        m = _HEREDOC.search(cmd, search)
         if not m:
             out.append(cmd[pos:])
             break
+        line_start = cmd.rfind("\n", 0, m.start()) + 1
+        if "((" in cmd[line_start:m.start()]:
+            search = m.end()
+            continue
         eol = cmd.find("\n", m.end())
-        if eol < 0:
+        tag = m.group(1) or m.group(2) or m.group(3)
+        end = re.search(r"^\s*" + re.escape(tag) + r"\s*$", cmd[eol + 1:], re.M) if eol >= 0 else None
+        if not end:
             out.append(cmd[pos:])
             break
         out.append(cmd[pos:eol])
-        end = re.search(r"^\s*" + re.escape(m.group(1)) + r"\s*$", cmd[eol + 1:], re.M)
-        if not end:
-            break
-        pos = eol + 1 + end.end()
+        pos = search = eol + 1 + end.end()
     return "".join(out)
 
 
 def _segments(cmd: str) -> list[str]:
     out = []
-    for seg in _SPLIT.split(_strip_heredocs(cmd[:4000])[:2000]):
+    for seg in _SPLIT.split(_strip_heredocs(cmd[:_MAX_CMD])):
         seg = seg.strip()
-        if _SKIP.match(seg):
+        for _ in range(3):
+            seg = _LOOP_LEAD.sub("", seg)
+            seg = _ENV.sub("", seg)
+            m = _ENV_CMD.match(seg)
+            if m and seg[m.end():]:
+                seg = seg[m.end():]
+        if _SKIP.match(seg) or not seg:
             continue
-        seg = _ENV.sub("", seg)
-        if seg and not _SKIP.match(seg):
-            out.append(seg)
+        if _LOOP_HEAD.match(seg) and not _SUBST.search(seg):
+            continue
+        out.append(seg)
     return out
 
 
@@ -68,7 +98,16 @@ def is_test_command(cmd: str) -> bool:
     return any(_TEST.match(s) for s in _segments(cmd))
 
 
+def _git_rest(words: list[str]) -> list[str]:
+    rest = words[1:]
+    while len(rest) >= 2 and rest[0] == "-C":
+        rest = rest[2:]
+    return rest
+
+
 def _look_segment(seg: str) -> bool:
+    if _SUBST.search(seg):
+        return False
     seg = _NOISE.sub(" ", " " + seg).strip()
     if _REDIRECT.search(seg):
         return False
@@ -77,20 +116,22 @@ def _look_segment(seg: str) -> bool:
         return False
     w = words[0]
     if w == "git":
-        rest = words[1:]
-        while len(rest) >= 2 and rest[0] == "-C":
-            rest = rest[2:]
-        if not rest:
+        rest = _git_rest(words)
+        if not rest or any(t.startswith("--output") for t in rest):
             return False
         if (rest[0], rest[1] if len(rest) > 1 else "") in _GIT_LOOK2:
             return True
+        if rest[0] == "branch":
+            return all(t in _GIT_BRANCH_OK for t in rest[1:])
         return rest[0] in _GIT_LOOK and not (set(rest[1:]) & _GIT_WRITE_FLAGS)
     if w not in _LOOK_WORDS:
         return False
-    if w == "sed" and any(re.match(r"^-[a-zA-Z]*i|^--in-place", t) for t in words[1:]):
-        return False
-    if w == "find" and ({"-delete", "-exec", "-execdir"} & set(words)):
-        return False
+    if w == "env":
+        return len(words) == 1
+    if w == "sed":
+        return bool(_SED_LOOK.match(seg))
+    if w == "find":
+        return not any(t.startswith(_FIND_DENY) for t in words)
     return True
 
 
@@ -105,20 +146,41 @@ def _write_segment(seg: str) -> bool:
     if w in _WRITE_WORDS:
         return True
     if w == "sed":
-        return any(re.match(r"^-[a-zA-Z]*i|^--in-place", t) for t in words[1:])
+        return any(_SED_INPLACE.match(t) for t in words[1:])
     if w == "git":
-        rest = words[1:]
-        while len(rest) >= 2 and rest[0] == "-C":
-            rest = rest[2:]
+        rest = _git_rest(words)
         return bool(rest) and (rest[0] in ("apply", "restore") or rest[:2] == ["checkout", "--"])
     return False
+
+
+def _run_segment(seg: str) -> bool:
+    words = seg.split()
+    if not words:
+        return False
+    w = words[0]
+    if w in _RUN_WORDS or w.startswith("./"):
+        return True
+    if w == "uv":
+        return len(words) > 1 and words[1] in ("run", "add", "sync", "pip")
+    if w == "make":
+        return True
+    if w == "git":
+        rest = _git_rest(words)
+        return bool(rest) and rest[0] in _RUN_GIT
+    return bool(_RUN_PKG.match(seg))
 
 
 def is_write_command(cmd: str) -> bool:
     return any(_write_segment(s) for s in _segments(cmd))
 
 
+def is_run_command(cmd: str) -> bool:
+    return any(_run_segment(s) for s in _segments(cmd))
+
+
 def is_look_command(cmd: str) -> bool:
+    if len(cmd) > _MAX_CMD:
+        return False
     segs = _segments(cmd)
     return bool(segs) and all(_look_segment(s) for s in segs)
 
@@ -140,6 +202,10 @@ def phase_of(ev: dict) -> str | None:
             return "test"
         if is_write_command(cmd):
             return "build"
+        if len(cmd) > _MAX_CMD:  # a trailing write could be hidden past the bound
+            return None
+        if is_run_command(cmd):
+            return "run"
         if is_look_command(cmd):
             return "explore"
     return None
@@ -191,6 +257,7 @@ def chapters(events: list[dict], quiet: bool = False) -> list[dict]:
             if _ignored(ev.get("text") or ""):
                 continue
             close()
+            in_fix = False
             pending_prompt = ev.get("text") or ""
             continue
         if t not in ("edit", "bash", "step"):

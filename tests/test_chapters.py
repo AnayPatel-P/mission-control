@@ -36,12 +36,12 @@ def test_explore_build_fail_fix_pass():
 
 
 def test_unknown_command_joins_neighbour():
-    evs = [edit("e1"), bash("n1", "npm install"), edit("e2")]
+    evs = [edit("e1"), bash("n1", "mycmd --x"), edit("e2")]
     assert shape(evs) == [("build", ["e1", "n1", "e2"])]
 
 
 def test_leading_unknown_joins_next():
-    cs = chapters([bash("n1", "npm install"), edit("e1"), edit("e2")])
+    cs = chapters([bash("n1", "mycmd --x"), edit("e1"), edit("e2")])
     assert [(c["phase"], c["steps"], c["key"]) for c in cs] == [("build", ["n1", "e1", "e2"], "n1:build")]
 
 
@@ -104,24 +104,82 @@ def test_real_compound_shapes():
     assert phase_of(bash("a", "set -e\ncd /a\nls")) == "explore"
     assert phase_of(bash("a", "FOO=1; git -C x log --oneline 2>&1 | head")) == "explore"
     assert phase_of(bash("a", "git branch -D x")) is None
-    assert phase_of(bash("a", "for f in *; do cat $f; done")) is None
+    assert phase_of(bash("a", "for f in *; do cat $f; done")) == "explore"
 
 
 def test_all_unlabeled_segment_is_other():
-    assert shape([bash("n1", "npm install"), bash("n2", "make build")]) == [("other", ["n1", "n2"])]
+    assert shape([bash("n1", "mycmd --x"), bash("n2", "other --y")]) == [("other", ["n1", "n2"])]
 
 
 def test_bash_writes_are_build():
     assert phase_of(bash("a", "cat > a.py <<'EOF'\nx\nEOF")) == "build"
     assert phase_of(bash("a", "cd /a && sed -i '' s/x/y/ f && grep y f")) == "build"
-    assert phase_of(bash("a", "python3 - <<'EOF'\nprint(1)\nEOF")) is None
-    assert phase_of(bash("a", "python3 - <<'EOF'\nif a > b: cp()\nEOF")) is None
+    assert phase_of(bash("a", "python3 - <<'EOF'\nprint(1)\nEOF")) == "run"
+    assert phase_of(bash("a", "python3 - <<'EOF'\nif a > b: cp()\nEOF")) == "run"
     assert phase_of(bash("a", "mkdir -p out && cp a out/")) == "build"
     assert phase_of(bash("a", "ls 2>/dev/null; echo x | tee out.txt")) == "build"
     assert phase_of(bash("a", "uv run pytest > log.txt")) == "test"
-    assert phase_of(bash("a", "curl -s x")) is None
+    assert phase_of(bash("a", "curl -s x")) == "run"
 
 
 def test_bash_write_after_failed_test_is_fix():
     evs = [bash("t1", "pytest"), result("t1", ok=False), bash("w1", "sed -i '' s/a/b/ f.py"), edit("e1")]
     assert shape(evs) == [("test", ["t1"]), ("fix", ["w1", "e1"])]
+
+
+def ph(cmd):
+    return phase_of(bash("a", cmd))
+
+
+def test_run_phase():
+    for c in ["python3 x.py", "node a.js", "uv run python x.py", "npx tsc", "make build", "curl -s u", "gh pr list",
+              "git commit -m x", "git -C d push", "pip install x", "uv add x", "npm install", "brew install x",
+              "python3 - <<'EOF'\nprint(1)\nEOF", "for f in a b; do python3 $f; done", "./deploy.sh"]:
+        assert ph(c) == "run", c
+    assert ph("pytest | tee log.txt") == "test"
+    assert ph("python3 x.py > out.txt") == "build"
+    assert phase_of({"type": "step", "tool": "Bash"}) is None
+
+
+def test_run_chapter_merges_like_others():
+    evs = [bash("p1", "python3 a.py"), bash("p2", "python3 b.py"), edit("e1"), bash("p3", "node c.js"), bash("p4", "node d.js")]
+    assert [c["phase"] for c in chapters(evs)] == ["run"]
+    evs = [bash("p1", "python3 a.py"), bash("p2", "python3 b.py"), edit("e1"), edit("e2"), bash("p3", "node c.js"), bash("p4", "node d.js")]
+    assert [c["phase"] for c in chapters(evs)] == ["run", "build", "run"]
+
+
+def test_review_negatives():
+    # 1 env
+    assert ph("env") == "explore"
+    assert ph("env FOO=1 python x.py") == "run"
+    assert ph("env rm -rf x") == "build"
+    # 2 substitution
+    assert ph("echo $(rm -rf x)") is None
+    assert ph("echo `rm x`") is None
+    assert ph("cat <(curl u)") is None
+    assert ph("for f in $(rm x); do ls; done") is None
+    # 3 heredoc vs arithmetic, unterminated keeps text
+    assert ph("echo $((1<<3))\nrm -rf x") == "build"
+    assert ph("echo $(( x << y ))\nrm -rf x") == "build"
+    assert ph("cat <<EOF\nrm -rf x") == "build"
+    # 4 truncation
+    assert ph("ls " + "a" * 4100 + " && rm -rf y") is None
+    assert ph("ls " + "a" * 4100) is None
+    assert ph("ls " + "a" * 4100 + "\nrm x") is None
+    assert ph("rm x; ls " + "a" * 4100) == "build"
+    # 5 write flags on look words
+    for c in ["sed -n '1,3w out.txt' f", "sed -n '1e rm x' f", "cat a | sort -o a", "awk 'BEGIN{system(\"rm x\")}'",
+              "find . -fprint f", "find . -fls f", "find . -ok rm {} ;", "git diff --output=f", "date -s 12:00",
+              "less f", "more f"]:
+        assert ph(c) is None, c
+    assert ph("sed -n '1,3p' f") == "explore" and ph("sed -n 5p f") == "explore"
+    # 6 git branch
+    assert ph("git branch") == "explore" and ph("git branch -a") == "explore" and ph("git branch --list") == "explore"
+    assert ph("git branch newname") is None and ph("git branch -f x y") is None
+
+
+def test_prompt_resets_fix_run():
+    evs = [bash("t1", "pytest"), result("t1", ok=False), prompt("new task"), edit("e1"), edit("e2")]
+    assert shape(evs) == [("test", ["t1"]), ("build", ["e1", "e2"])]
+    evs = [bash("t1", "pytest"), result("t1", ok=False), prompt("[Request interrupted by user]"), edit("e1")]
+    assert shape(evs) == [("test", ["t1"]), ("fix", ["e1"])]

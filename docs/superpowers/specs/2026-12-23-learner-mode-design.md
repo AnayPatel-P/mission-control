@@ -94,7 +94,10 @@ Approved mockup: `docs/superpowers/specs/mockups/learner-layout.html` (a fragmen
 - Bash commands that run tests (`pytest`, `npm test`, `npm run test`, `vitest`, `jest`, `go test`, `cargo test`, `uv run pytest`, `make test`, and anything with `test` as the subcommand) → **Test**.
 - A **Fix run** starts when a Test step fails and ends at the next passing Test step; edits inside it are **Fix**, and the Test steps stay Test.
 - `Task`/`Agent` → **Helper** (handed off).
-- Anything else (installs, builds, git commits, unknown commands) → no phase; shown as a plain step.
+- Bash commands that write files (a redirect to a real file, `tee`, `cp`, `mv`, `mkdir`, `rm`, `sed -i`, `git apply`) → **Build**, or Fix inside a Fix run, like an edit.
+- Bash commands that run programs or reach outside (`python3`/`node`/`bash <file>`, `uv run` other than pytest, `npx`, `make` other than test, interpreter heredocs, `curl`/`gh`/`fly`/`vercel`/`ssh`/`rsync`, `git commit/push/pull/fetch/merge/rebase/tag`, installs like `pip`, `uv add`, `npm install`, `brew`) → **Run**. Loops are judged by their body. Added 2026-12-23 by Anay after the real-data check: 35.6% unlabeled without it.
+- Per command: test first, then write (Build/Fix), then run, then look-only (Explore). Commands with `$(...)`, backticks or process substitution, or longer than 4,000 characters, are never Explore.
+- Anything else (unknown commands) → no phase; shown as a plain step.
 
 Consecutive steps with the same phase form a chapter. Unlabeled steps join the chapter around them without changing its label. A chapter shorter than 2 steps between two chapters of the same phase is merged into them, so the story doesn't flicker. Chapter boundaries also break on a new user message (a new request starts a new story section titled with that message, cleaned like titles).
 
@@ -106,7 +109,7 @@ Consecutive steps with the same phase form a chapter. Unlabeled steps join the c
 - Story panel grouped by chapter with a color swatch, phase name, step count, summary; steps listed under it with ✓ / ✗ / stopped, and for a failure the first line of the error, expandable to the full `output_tail`.
 - Timeline: colored chapter segments with labels where they fit, ticks for steps, red tick for a failed command, green for a pass. Clicking a segment jumps to its first step. Position text reads "step 9 / 15 · Build".
 - Bash cards in the code pane show the outcome under the command (✓ or ✗ plus the tail).
-- Colors: Explore blue, Build purple, Test orange, Fix coral, Helper gray (as in the mockup), each with a text label so color is never the only signal.
+- Colors: Explore blue, Build purple, Test orange, Fix coral, Run green `#56d364`, Helper gray (as in the mockup), each with a text label so color is never the only signal.
 
 ### 4. Level, glossary, recap
 
