@@ -2,6 +2,7 @@ import asyncio
 import collections
 import contextlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -16,7 +17,8 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import explanations, inbox, repos
+from . import chapters, explanations, inbox, repos
+from .mask import mask_text
 from .opener import QUIET_S, AutoOpener
 from .narrator import Narrator
 from .watch import Watcher
@@ -28,6 +30,30 @@ QUEUE_MAX = 1000
 BUBBLES_PER_SESSION = 500
 PENDING_EDITS = 500
 PING_SECS = 15
+CHAPTER_QUIET_S = 120  # a session quiet this long settles its last chapter (spec section 7)
+SUMMARIES_PER_OPEN = 20
+STEP_TYPES = ("edit", "bash", "step")
+log = logging.getLogger("mission_control.server")
+Level = Literal["beginner", "learner", "dev"]
+
+
+def _steps_by_id(events: list[dict]) -> dict[str, dict]:
+    """Each step of one agent with what came back for it: a Bash result, an edit's patch or error."""
+    out: dict[str, dict] = {}
+    for e in events:
+        tid, t = e.get("tool_use_id"), e.get("type")
+        if not tid:
+            continue
+        if t in STEP_TYPES:
+            out[tid] = dict(e)
+        elif tid in out:
+            if t == "result":
+                out[tid]["result"] = e
+            elif t == "error":
+                out[tid]["error"] = e.get("message") or ""
+            elif t == "edit_result":
+                out[tid]["patch"] = e.get("patch") or []
+    return out
 
 
 def load_key(home: Path) -> str:
@@ -63,6 +89,7 @@ def create_app(
     code_root: Path | None = None,
     open_page: Callable[[str], None] | None = None,
     open_quiet_s: float = QUIET_S,
+    chapter_quiet_s: float = CHAPTER_QUIET_S,
 ) -> FastAPI:
     home, projects = Path(home), Path(projects)
     key = load_key(home)
@@ -81,14 +108,24 @@ def create_app(
                     q.get_nowait()  # slow client: drop its oldest message
                     q.put_nowait(msg)
 
-    async def post_bubble(b: dict) -> None:
-        bubbles.setdefault(b["session_id"], collections.deque(maxlen=BUBBLES_PER_SESSION)).append(b)
+    def save(sid: str, rec: dict) -> None:
         try:
-            explanations.append(home, b["session_id"], {
-                "kind": "step", "tool_use_id": b.get("tool_use_id"), "agent_id": b.get("agent_id"),
-                "level": state["level"], "text": b["text"], "source": b.get("source"), "ts": time.time()})
+            explanations.append(home, sid, {**rec, "ts": time.time()})
         except (OSError, ValueError):
-            pass  # saving is best effort; the live bubble still goes out
+            pass  # saving is best effort; what is live still goes out
+
+    def save_terms(sid: str, terms: list[dict], base: dict) -> None:
+        for t in terms:
+            save(sid, {**base, "kind": "terms", "term": t["term"], "meaning": t["meaning"],
+                       "text": f"{t['term']} — {t['meaning']}"})
+
+    async def post_bubble(b: dict) -> None:
+        b = {**b, "text": mask_text(b["text"]), "level": b.get("level") or state["level"],
+             "terms": [{"term": mask_text(t["term"]), "meaning": mask_text(t["meaning"])} for t in b.get("terms") or []]}
+        bubbles.setdefault(b["session_id"], collections.deque(maxlen=BUBBLES_PER_SESSION)).append(b)
+        base = {"tool_use_id": b.get("tool_use_id"), "agent_id": b.get("agent_id"), "level": b["level"]}
+        save(b["session_id"], {**base, "kind": "step", "text": b["text"], "source": b.get("source")})
+        save_terms(b["session_id"], b["terms"], base)
         fan_out(b)
 
     narrator = Narrator(post_bubble, backend=narrator_backend, client=narrator_client)
@@ -99,8 +136,98 @@ def create_app(
         else None
     )
 
+    # Chapters: worked out per agent on every live step; summaries run one at a time per session.
+    chapter_done: dict[str, set] = {}       # session -> chapter keys with a saved summary
+    settled_seen: dict[tuple, set] = {}     # (session, agent) -> settled keys already queued live
+    summary_jobs: dict[str, collections.deque] = {}
+    summary_tasks: dict[str, asyncio.Task] = {}
+    queued: set[tuple] = set()              # (session, chapter key) waiting or running
+    quiet_timers: dict[str, asyncio.TimerHandle] = {}
+    quiet_agents: dict[str, set] = {}
+    dirty: set[tuple] = set()
+
+    def done_keys(sid: str) -> set:
+        if sid not in chapter_done:
+            chapter_done[sid] = {r["chapter_key"] for r in explanations.load(home, sid)
+                                 if r.get("kind") == "chapter" and r.get("chapter_key")}
+        return chapter_done[sid]
+
+    async def summary_worker(sid: str) -> None:
+        try:
+            while summary_jobs.get(sid):
+                aid, ch = summary_jobs[sid].popleft()
+                try:
+                    if ch["key"] in done_keys(sid):
+                        continue
+                    by_id = _steps_by_id(watcher.agent_events(sid, aid))
+                    level = state["level"]
+                    text = mask_text(await narrator.summarize(ch, [by_id[t] for t in ch["steps"] if t in by_id], level))
+                    if not text:
+                        continue  # model failed: the page keeps the step count and first note
+                    save(sid, {"kind": "chapter", "chapter_key": ch["key"], "agent_id": aid,
+                               "level": level, "text": text})
+                    done_keys(sid).add(ch["key"])
+                    fan_out({"type": "chapter_summary", "session_id": sid, "agent_id": aid,
+                             "chapter_key": ch["key"], "text": text, "level": level})
+                except Exception:
+                    log.exception("chapter summary failed")
+                finally:
+                    queued.discard((sid, ch["key"]))
+        finally:
+            summary_tasks.pop(sid, None)
+            summary_jobs.pop(sid, None)
+
+    def queue_summaries(sid: str, jobs: list[tuple[str, dict]]) -> None:
+        """jobs: (agent, chapter), already newest first. Skips saved, queued and unsettled ones."""
+        fresh = [(a, c) for a, c in jobs
+                 if c["settled"] and c["key"] not in done_keys(sid) and (sid, c["key"]) not in queued]
+        for a, c in fresh[:SUMMARIES_PER_OPEN]:
+            queued.add((sid, c["key"]))
+            summary_jobs.setdefault(sid, collections.deque()).append((a, c))
+        if summary_jobs.get(sid) and sid not in summary_tasks:
+            summary_tasks[sid] = asyncio.create_task(summary_worker(sid))
+
+    def recompute(sid: str, aid: str, quiet: bool = False) -> None:
+        chs = chapters.chapters(watcher.agent_events(sid, aid), quiet=quiet)
+        fan_out({"type": "chapters", "session_id": sid, "agent_id": aid, "chapters": chs})
+        seen = settled_seen.setdefault((sid, aid), set())
+        new = [c for c in chs if c["settled"] and c["key"] not in seen]
+        seen.update(c["key"] for c in new)
+        queue_summaries(sid, [(aid, c) for c in reversed(new)])
+
+    def flush() -> None:
+        jobs = list(dirty)
+        dirty.clear()
+        for sid, aid in jobs:
+            try:
+                recompute(sid, aid)
+            except Exception:
+                log.exception("chapters failed")
+
+    def quiet_fire(sid: str) -> None:
+        quiet_timers.pop(sid, None)
+        for aid in quiet_agents.pop(sid, set()):
+            try:
+                recompute(sid, aid, quiet=True)
+            except Exception:
+                log.exception("chapters failed")
+
+    def chapter_event(ev: dict) -> None:
+        sid, aid = ev["session_id"], ev.get("agent_id") or "main"
+        loop = asyncio.get_running_loop()
+        if not dirty:
+            loop.call_soon(flush)  # one recompute per agent per batch of new lines
+        dirty.add((sid, aid))
+        if ev["type"] in STEP_TYPES:
+            if sid in quiet_timers:
+                quiet_timers[sid].cancel()
+            quiet_agents.setdefault(sid, set()).add(aid)
+            quiet_timers[sid] = loop.call_later(chapter_quiet_s, quiet_fire, sid)
+
     def on_event(ev: dict) -> None:
         fan_out(ev)
+        if state["live"] and ev["type"] in (*STEP_TYPES, "result", "prompt"):
+            chapter_event(ev)
         if opener and state["live"] and ev["type"] in ("edit", "edit_result"):
             opener.maybe_open(ev["session_id"])
         tid = ev.get("tool_use_id")
@@ -130,7 +257,13 @@ def create_app(
             yield
         finally:
             task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            for h in quiet_timers.values():
+                h.cancel()
+            quiet_timers.clear()
+            workers = [task, *summary_tasks.values()]
+            for t in workers:
+                t.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
             await narrator.aclose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -180,15 +313,49 @@ def create_app(
             for r in saved
             if r.get("kind") == "step" and r.get("tool_use_id") and r["tool_use_id"] not in seen and r.get("text")
         ]
-        return {"events": watcher.history(session_id), "bubbles": old + live, "explanations": saved}
+        events = watcher.history(session_id)
+        info = next((s for s in watcher.sessions() if s["id"] == session_id), None)
+        per = {aid: watcher.agent_events(session_id, aid) for aid in (info["agents"] if info else [])}
+        quiet = not (info and info["active"])  # quiet for 2 minutes: the last chapter is settled too
+        chs = await asyncio.to_thread(lambda: {a: chapters.chapters(e, quiet=quiet) for a, e in per.items()})
+        ts = {e["tool_use_id"]: e.get("ts") or "" for e in events if e.get("tool_use_id")}
+        jobs = sorted(((a, c) for a, cs in chs.items() for c in cs), key=lambda j: ts.get(j[1]["steps"][-1], ""),
+                      reverse=True)
+        chapter_done[session_id] = {r["chapter_key"] for r in saved if r.get("kind") == "chapter" and r.get("chapter_key")}
+        queue_summaries(session_id, jobs)
+        return {"events": events, "bubbles": old + live, "explanations": saved, "chapters": chs}
 
     class LevelBody(BaseModel):
-        level: Literal["beginner", "learner", "dev"]
+        level: Level
 
     @app.post("/api/level")
     async def set_level(body: LevelBody):
-        state["level"] = body.level
+        state["level"] = narrator.level = body.level
         return {"level": body.level}
+
+    class ExplainIn(BaseModel):
+        session_id: str = Field(pattern=ID_RE)
+        agent_id: str = Field("main", pattern=ID_RE)
+        tool_use_id: str = Field(pattern=ID_RE)
+        level: Level
+
+    @app.post("/api/explain")
+    async def explain(body: ExplainIn):
+        step = _steps_by_id(watcher.agent_events(body.session_id, body.agent_id)).get(body.tool_use_id)
+        if step is None:
+            raise HTTPException(404)
+        if step["type"] == "edit" and "patch" not in step:  # the edit's result was not logged: use what it asked for
+            step["patch"] = [{"lines": [f"-{x}" for x in (step.get("old_text") or "").split("\n") if x]
+                              + [f"+{x}" for x in (step.get("new_text") or "").split("\n") if x]}]
+        terms: list[dict] = []
+        text = mask_text(await narrator.explain(step, body.level, terms))
+        if not text:
+            raise HTTPException(503, "Bevo couldn't explain this step right now.")
+        terms = [{"term": mask_text(t["term"]), "meaning": mask_text(t["meaning"])} for t in terms]
+        base = {"tool_use_id": body.tool_use_id, "agent_id": body.agent_id, "level": body.level}
+        save(body.session_id, {**base, "kind": "step", "text": text, "source": "model"})
+        save_terms(body.session_id, terms, base)
+        return {"text": text, "terms": terms}
 
     def repo_path(repo_id: str) -> Path:
         if code_root is None or not re.match(repos.REPO_RE, repo_id):

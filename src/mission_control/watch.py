@@ -156,6 +156,13 @@ class Watcher:
         fs.sort(key=lambda f: (f.agent_id != "main", f.agent_id))
         return sorted((e for f in fs for e in f.events), key=lambda e: e["ts"])
 
+    def agent_events(self, session_id: str, agent_id: str) -> list[dict]:
+        """One agent's events in file order (a copy, safe to read off the event loop)."""
+        for f in self._files.values():
+            if f.parser.session_id == session_id and f.agent_id == agent_id:
+                return list(f.events)
+        return []
+
     async def run(self, interval: float = 0.25) -> None:
         while True:
             try:
