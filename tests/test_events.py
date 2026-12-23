@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from mission_control.events import LogParser
@@ -186,3 +187,71 @@ def test_read_and_search_steps():
     assert [(e["type"], e["tool"], e["detail"]) for e in ev] == [
         ("step", "Read", "/p/a.py"), ("step", "Grep", "def main")]
     assert ev[0]["note"] == "Looking around" and ev[0]["tool_use_id"] == "r1"
+
+
+def _bash_pair(p, content, is_error=False, res=None, tid="b1"):
+    p.feed(json.dumps({"type": "assistant", "timestamp": "t", "message": {"content": [
+        {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": "x"}}]}}))
+    line = {"type": "user", "timestamp": "t2", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": tid, "content": content, "is_error": is_error}]}}
+    if res is not None:
+        line["toolUseResult"] = res
+    return [e for e in p.feed(json.dumps(line)) if e["type"] == "result"]
+
+
+def test_bash_pass_result():
+    out = "".join(f"line{i}\n" for i in range(20))
+    (r,) = _bash_pair(LogParser("s1", "main"), out, res={"stdout": out, "stderr": "", "interrupted": False})
+    assert r["ok"] is True and r["exit_code"] is None and r["stopped"] is False
+    assert r["tool_use_id"] == "b1" and r["session_id"] == "s1" and r["agent_id"] == "main"
+    assert r["output_tail"].count("\n") <= 14 and r["output_tail"].endswith("line19")
+
+
+def test_bash_fail_result_parses_exit_code():
+    p = LogParser("s1", "main")
+    evs = p.feed(json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "x"}}]}}))
+    evs = p.feed(json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "b1", "is_error": True,
+         "content": "Exit code 1\nFAILED test_x"}]}}))
+    assert [e["type"] for e in evs] == ["result"]  # no error event for a failing Bash
+    r = evs[0]
+    assert r["ok"] is False and r["exit_code"] == 1 and "FAILED test_x" in r["output_tail"]
+
+
+def test_bash_interrupted():
+    (r,) = _bash_pair(LogParser("s1", "main"), "partial", res={"stdout": "partial", "stderr": "", "interrupted": True})
+    assert r["stopped"] is True
+
+
+def test_bash_output_masked():
+    key = "sk-ant-api03-" + "abcDEF123_-" * 5
+    (r,) = _bash_pair(LogParser("s1", "main"), "x", res={"stdout": f"ANTHROPIC_API_KEY={key}\n", "stderr": ""})
+    assert "sk-ant-" not in r["output_tail"] and "abcDEF123" not in r["output_tail"]
+
+
+def test_output_tail_capped():
+    big = "z" * 50_000
+    (r,) = _bash_pair(LogParser("s1", "main"), big, res={"stdout": big, "stderr": ""})
+    assert len(r["output_tail"]) <= 2000
+
+
+def test_bash_result_falls_back_to_content_and_pends_expire():
+    (r,) = _bash_pair(LogParser("s1", "main"), "hello\n")
+    assert r["output_tail"] == "hello"
+    p = LogParser("s1", "main", pending_ttl=2)
+    p.feed(json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "old", "name": "Bash", "input": {"command": "x"}}]}}))
+    for _ in range(5):
+        p.feed("")
+    assert p.feed(json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "old", "content": "hi"}]}})) == []
+
+
+def test_non_bash_error_unchanged():
+    p = LogParser("s1", "main")
+    p.feed(json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": "/a"}}]}}))
+    evs = p.feed(json.dumps({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "r1", "is_error": True, "content": "nope"}]}}))
+    assert [e["type"] for e in evs] == ["error"]

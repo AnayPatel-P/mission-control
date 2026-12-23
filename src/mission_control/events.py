@@ -1,4 +1,5 @@
 import json
+import re
 
 from .mask import mask_text
 
@@ -14,6 +15,7 @@ class LogParser:
         self.agent_id = agent_id
         self.pending_ttl = pending_ttl
         self._pending: dict[str, tuple[str, int]] = {}  # tool_use_id -> (file_path, line no)
+        self._bash: dict[str, int] = {}  # tool_use_id -> line no, for Bash calls awaiting a result
         self._lines = 0
         self._note = ""  # latest assistant text block seen in this file
 
@@ -32,6 +34,10 @@ class LogParser:
             cut = self._lines - self.pending_ttl
             for k in [k for k, (_, n) in self._pending.items() if n < cut]:
                 del self._pending[k]
+        if self._bash:
+            cut = self._lines - self.pending_ttl
+            for k in [k for k, n in self._bash.items() if n < cut]:
+                del self._bash[k]
         line = line.strip()
         if not line:
             return []
@@ -90,6 +96,7 @@ class LogParser:
             )
             return ev
         if name == "Bash":
+            self._bash[tid] = self._lines
             ev = self._base("bash", tid, ts)
             ev.update(command=mask_text(inp.get("command") or ""), note=mask_text(note))
             return ev
@@ -115,7 +122,10 @@ class LogParser:
             if not isinstance(b, dict) or b.get("type") != "tool_result":
                 continue
             tid = b.get("tool_use_id") or ""
-            if b.get("is_error"):
+            if tid in self._bash:
+                del self._bash[tid]
+                out.append(self._bash_result(tid, ts, b, res if isinstance(res, dict) else {}))
+            elif b.get("is_error"):
                 self._pending.pop(tid, None)
                 ev = self._base("error", tid, ts)
                 ev["message"] = mask_text(_text(b.get("content"))[:2000])[:300]
@@ -125,6 +135,24 @@ class LogParser:
                 self._pending.pop(tid, None)
                 out.append(self._edit_result(tid, ts, path, res))
         return out
+
+    def _bash_result(self, tid: str, ts: str, b: dict, res: dict) -> dict:
+        content = _text(b.get("content"))
+        if "stdout" in res or "stderr" in res:
+            raw = f"{res.get('stdout') or ''}\n{res.get('stderr') or ''}"
+        else:
+            raw = content
+        raw = raw[-20_000:]  # bound the work before masking
+        tail = "\n".join(raw.strip("\n").split("\n")[-15:])
+        m = re.match(r"Exit code (\d+)", content)
+        ev = self._base("result", tid, ts)
+        ev.update(
+            ok=not b.get("is_error"),
+            exit_code=int(m.group(1)) if m else None,
+            stopped=bool(res.get("interrupted")),
+            output_tail=mask_text(tail)[-2000:],
+        )
+        return ev
 
     def _edit_result(self, tid: str, ts: str, path: str, res: dict) -> dict:
         patch, added, removed = [], 0, 0
