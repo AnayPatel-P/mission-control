@@ -1,4 +1,4 @@
-import { S, $, el, BUDGET_MS, DELETE_PAUSE_MS, reduceMotion, splitLines, langOf, highlight } from "./state.js";
+import { S, $, el, BUDGET_MS, DELETE_PAUSE_MS, reduceMotion, splitLines, langOf, highlight, resultMark } from "./state.js";
 import { cancel, show, pump } from "./timeline.js";
 
 // ---------- code pane: typing replay, diffs, Bash cards ----------
@@ -22,6 +22,7 @@ function sleep(msDelay, tok) {
 export function message(text) {
   S.codeOnScreen = false;
   const code = $("code");
+  delete code.dataset.bash;
   code.replaceChildren(el("p", "msg", text));
 }
 
@@ -167,6 +168,7 @@ export function renderEdit(it, animate, tok, budgetMs = BUDGET_MS) {
   const code = $("code");
   const maxNo = lines.reduce((m, l) => Math.max(m, l.n || 0), 0);
   code.style.setProperty("--nw", `${String(maxNo).length + 1.5}ch`);
+  delete code.dataset.bash;
   code.replaceChildren(frag);
   if (!lines.length) code.append(el("p", "msg", "This edit has no line changes."));
   highlightLater(instant, lang, tok);
@@ -193,7 +195,18 @@ export function renderBash(it) {
   S.codeOnScreen = false;
   const row = el("div", "ln ran");
   row.append(el("span", "no", ""), el("span", "src", it.command));
-  $("code").replaceChildren(row);
+  const code = $("code");
+  code.dataset.bash = it.tid;
+  const r = S.results.get(it.tid), m = resultMark(r);
+  if (!m) return code.replaceChildren(row);
+  const out = el("div", `ran-out ${m.cls}`);
+  const head = el("p", "ran-res");
+  head.append(el("span", `mark ${m.cls}`, m.sym));
+  if (m.sr) head.append(el("span", "sr", m.sr));
+  head.append(el("span", null, r.stopped ? " Stopped before it finished" : r.ok ? " Finished" : ` Failed${r.exit_code != null ? ` (exit code ${r.exit_code})` : ""}`));
+  out.append(head);
+  if (r.output_tail) out.append(el("pre", "ran-tail", r.output_tail));
+  code.replaceChildren(row, out);
 }
 
 export function setMode(mode) {

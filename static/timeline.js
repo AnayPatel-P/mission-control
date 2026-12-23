@@ -1,5 +1,5 @@
 import { setRobotState, say } from "./robot.js";
-import { S, $, el, ms, rel, stepLine, itemLabel, BUDGET_MS, CATCH_UP_MS } from "./state.js";
+import { S, $, el, ms, rel, stepLine, itemLabel, chapterRuns, phaseName, BUDGET_MS, CATCH_UP_MS } from "./state.js";
 import { renderEdit, renderBash, message } from "./editor.js";
 import { renderTree, renderStat } from "./sessions.js";
 import { renderLog } from "./story.js";
@@ -117,6 +117,16 @@ export function ingest(ev, live) {
     }
     return false;
   }
+  if (ev.type === "chapter_summary") {
+    if (ev.chapter_key && ev.text) S.summaries.set(ev.chapter_key, ev.text);
+    if (live) renderTimeline();
+    return false;
+  }
+  if (ev.type === "chapters") {
+    S.chapters[ev.agent_id] = ev.chapters || [];
+    if (live && ev.agent_id === S.tab.agent) renderTimeline();
+    return false;
+  }
   if (ev.agent_id !== S.tab.agent) return false;
   const t = ms(ev.ts);
   if (t) {
@@ -125,6 +135,16 @@ export function ingest(ev, live) {
   }
   if (ev.type === "edit") {
     S.notes.set(tid, { note: ev.note, kind: ev.kind });
+    return false;
+  }
+  if (ev.type === "result") {
+    if (tid) S.results.set(tid, ev);
+    if (live) {
+      if (ev.ok === false && !ev.stopped) setRobotState("squint");
+      const cur = S.items[S.cursor];
+      if (cur?.tid === tid && $("code").dataset.bash === tid) renderBash(cur); // the card on screen gets its outcome
+      renderTimeline();
+    }
     return false;
   }
   if (ev.type === "error") {
@@ -171,26 +191,67 @@ export function tickPos(i) {
   return 2 + 96 * i / (n - 1);
 }
 
+let segsDrawn = {};
+function renderSegments() {
+  const box = $("segs");
+  const runs = chapterRuns();
+  const sig = S.items.length + "|" + runs.map((r) => r.phase + r.idx.length).join(",");
+  if (segsDrawn.sig === sig && segsDrawn.tab === S.tab) return;
+  segsDrawn = { sig, tab: S.tab };
+  box.replaceChildren();
+  if (!S.items.length || !(S.chapters[S.tab?.agent] || []).length) return;
+  const edge = (i) => (i <= 0 ? 0 : i >= S.items.length ? 100 : (tickPos(i - 1) + tickPos(i)) / 2);
+  for (const r of runs) {
+    const a = r.idx[0], b = r.idx[r.idx.length - 1];
+    const left = edge(a), right = edge(b + 1);
+    const seg = el("div", `seg ph-${r.phase}`);
+    seg.style.left = left + "%";
+    seg.style.width = Math.max(0.5, right - left) + "%";
+    const name = phaseName(r.phase);
+    seg.title = `${name} · ${r.idx.length} step${r.idx.length === 1 ? "" : "s"}`;
+    const lab = el("span", "seg-lab", name);
+    seg.append(lab);
+    seg.addEventListener("click", (e) => { e.stopPropagation(); jump(a); });
+    box.append(seg);
+  }
+  for (const lab of box.querySelectorAll(".seg-lab")) { // the name only where it fits
+    if (lab.offsetWidth > lab.parentNode.clientWidth - 6) lab.hidden = true;
+  }
+}
+
+let resizeTimer = 0;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { segsDrawn = {}; if (S.tab) renderSegments(); }, 150);
+});
+
 export function renderTimeline() {
   const ticks = $("ticks");
-  if (ticks.childElementCount !== S.items.length) {
+  const resSig = S.items.length + "|" + S.results.size;
+  if (ticks.dataset.sig !== resSig || ticks.childElementCount !== S.items.length) {
+    ticks.dataset.sig = resSig;
     ticks.replaceChildren();
     S.items.forEach((it, i) => {
-      const t = el("div", "tick" + (it.type === "bash" ? " b" : it.type === "step" ? " s" : it.kind === "Write" ? " w" : ""));
+      const r = S.results.get(it.tid);
+      const res = r && !r.stopped ? (r.ok ? " v" : " x") : "";
+      const t = el("div", "tick" + (it.type === "bash" ? " b" : it.type === "step" ? " s" : it.kind === "Write" ? " w" : "") + res);
       t.style.left = tickPos(i) + "%";
       ticks.append(t);
     });
   }
+  renderSegments();
   const n = S.items.length;
   const bar = $("bar");
   bar.setAttribute("aria-valuemax", String(Math.max(1, n)));
   bar.setAttribute("aria-valuenow", String(Math.max(1, S.cursor + 1)));
   const cur = S.items[S.cursor];
-  bar.setAttribute("aria-valuetext", cur ? `step ${S.cursor + 1} of ${n}, ${itemLabel(cur)}` : "no steps");
-  const ph = $("playhead");
-  ph.hidden = S.cursor < 0;
-  if (S.cursor >= 0) ph.style.left = tickPos(S.cursor) + "%";
-  $("pos").textContent = `step ${S.cursor + 1} / ${n}`;
+  const run = cur && (S.chapters[S.tab?.agent] || []).length ? chapterRuns().find((r) => r.idx.includes(S.cursor)) : null;
+  const ph = run ? ` · ${phaseName(run.phase)}` : "";
+  bar.setAttribute("aria-valuetext", cur ? `step ${S.cursor + 1} of ${n}${ph}, ${itemLabel(cur)}` : "no steps");
+  const head = $("playhead");
+  head.hidden = S.cursor < 0;
+  if (S.cursor >= 0) head.style.left = tickPos(S.cursor) + "%";
+  $("pos").textContent = `step ${S.cursor + 1} / ${n}${ph}`;
   renderLog();
 }
 

@@ -294,7 +294,7 @@ export async function selectTab(sid, agent) {
   Object.assign(S, {
     tab: { sid, agent }, items: [], seen: new Set(), notes: new Map(), bubbles: new Map(),
     firstTs: 0, lastTs: 0, cursor: -1, target: -1, live: true, liveSeen: -1, replaying: false,
-    loading: true, buffer: [],
+    loading: true, buffer: [], chapters: {}, results: new Map(), summaries: new Map(),
   });
   renderTabs();
   renderNudge();
@@ -316,6 +316,13 @@ export async function selectTab(sid, agent) {
   if (S.browse || S.tab.sid !== sid || S.tab.agent !== agent) return; // switched away (or to a project) meanwhile
   for (const b of hist.bubbles || []) ingest(b, false);
   for (const ev of hist.events || []) ingest(ev, false);
+  S.chapters = hist.chapters || {};
+  const lvl = (() => { try { return localStorage.getItem("mc.level") || "beginner"; } catch { return "beginner"; } })();
+  for (const pass of [false, true]) { // any saved summary, then the ones at the viewer's level win
+    for (const r of hist.explanations || []) {
+      if (r.kind === "chapter" && r.chapter_key && r.text && (!pass || r.level === lvl)) S.summaries.set(r.chapter_key, r.text);
+    }
+  }
   S.loading = false;
   const n = S.items.length;
   S.cursor = S.target = S.liveSeen = n - 1;

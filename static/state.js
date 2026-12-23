@@ -33,7 +33,36 @@ export const S = {
   follow: true, // move to the session that is editing, unless picked by hand lately
   pickedAt: 0, // ms of the last hand pick in the session picker
   followed: null, // session id follow moved the page to (shows the chip)
+  chapters: {}, // agent_id -> [{key, phase, steps, prompt, settled}]
+  results: new Map(), // tool_use_id -> Bash result {ok, exit_code, stopped, output_tail}
+  summaries: new Map(), // chapter key -> one-sentence summary
 };
+
+// Phase names shown next to every color, so color is never the only signal.
+export const PHASE_NAME = { explore: "Explore", build: "Build", test: "Test", fix: "Fix", run: "Run", helper: "Helper", other: "Other steps" };
+export const phaseName = (p) => PHASE_NAME[p] || PHASE_NAME.other;
+
+// Chapters of the open tab, each with the indices of its steps in S.items. Steps no chapter
+// claims yet (live, before the server recomputes) form "other" runs so nothing goes missing.
+export function chapterRuns() {
+  const chs = S.chapters[S.tab?.agent] || [];
+  const of = new Map();
+  chs.forEach((c) => c.steps.forEach((tid) => of.set(tid, c)));
+  const runs = [];
+  S.items.forEach((it, i) => {
+    const c = of.get(it.tid) || null;
+    const last = runs[runs.length - 1];
+    if (last && last.ch === c) last.idx.push(i);
+    else runs.push({ ch: c, phase: c?.phase || "other", idx: [i] });
+  });
+  return runs;
+}
+
+export function resultMark(r) {
+  if (!r) return null;
+  if (r.stopped) return { cls: "stop", sym: "stopped", sr: "" };
+  return r.ok ? { cls: "ok", sym: "✓", sr: "passed" } : { cls: "bad", sym: "✗", sr: "failed" };
+}
 
 export function el(tag, cls, text) {
   const e = document.createElement(tag);
