@@ -1,6 +1,7 @@
 import { S, $, el, BUDGET_MS, DELETE_PAUSE_MS, reduceMotion, splitLines, langOf, highlight, resultMark, failLine } from "./state.js";
 import { cancel, show, pump } from "./timeline.js";
 import { level, addAsk } from "./story.js";
+import { addTerms } from "./glossary.js";
 
 // ---------- code pane: typing replay, diffs, Bash cards ----------
 
