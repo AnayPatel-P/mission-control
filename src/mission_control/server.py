@@ -32,6 +32,7 @@ PENDING_EDITS = 500
 PING_SECS = 15
 CHAPTER_QUIET_S = 120  # a session quiet this long settles its last chapter (spec section 7)
 SUMMARIES_PER_OPEN = 20
+SUMMARY_CONCURRENCY = 2  # summary model calls at once, across all sessions
 STEP_TYPES = ("edit", "bash", "step")
 log = logging.getLogger("mission_control.server")
 Level = Literal["beginner", "learner", "dev"]
@@ -138,7 +139,12 @@ def create_app(
 
     # Chapters: worked out per agent on every live step; summaries run one at a time per session.
     chapter_done: dict[str, set] = {}       # session -> chapter keys with a saved summary
-    settled_seen: dict[tuple, set] = {}     # (session, agent) -> settled keys already queued live
+    settled_seen: dict[tuple, set] = {}     # (session, agent) -> settled keys already handled live
+    live_count: dict[tuple, int] = {}       # (session, agent) -> events seen live before its first compute
+    computing: dict[tuple, asyncio.Task] = {}
+    again: dict[tuple, bool] = {}           # (session, agent) -> recompute once more after this one (quiet?)
+    # Per app, not module level: an asyncio.Semaphore binds to one event loop.
+    summary_slots = asyncio.Semaphore(SUMMARY_CONCURRENCY)
     summary_jobs: dict[str, collections.deque] = {}
     summary_tasks: dict[str, asyncio.Task] = {}
     queued: set[tuple] = set()              # (session, chapter key) waiting or running
@@ -160,8 +166,12 @@ def create_app(
                     if ch["key"] in done_keys(sid):
                         continue
                     by_id = _steps_by_id(watcher.agent_events(sid, aid))
+                    steps = [by_id[t] for t in ch["steps"] if t in by_id]
+                    if not steps:
+                        continue  # the session's log is gone: nothing to sum up
                     level = state["level"]
-                    text = mask_text(await narrator.summarize(ch, [by_id[t] for t in ch["steps"] if t in by_id], level))
+                    async with summary_slots:
+                        text = mask_text(await narrator.summarize(ch, steps, level))
                     if not text:
                         continue  # model failed: the page keeps the step count and first note
                     save(sid, {"kind": "chapter", "chapter_key": ch["key"], "agent_id": aid,
@@ -187,30 +197,56 @@ def create_app(
         if summary_jobs.get(sid) and sid not in summary_tasks:
             summary_tasks[sid] = asyncio.create_task(summary_worker(sid))
 
+    def _compute(evs: list[dict], base: list[dict] | None, quiet: bool) -> tuple[list[dict], set | None]:
+        chs = chapters.chapters(evs, quiet=quiet)
+        seed = None if base is None else {c["key"] for c in chapters.chapters(base) if c["settled"]}
+        return chs, seed
+
+    async def compute_loop(key: tuple, quiet: bool) -> None:
+        sid, aid = key
+        try:
+            while True:
+                evs = watcher.agent_events(sid, aid)  # a copy, taken on the loop
+                base = None
+                if key not in settled_seen:  # first live compute: what was settled before startup is old
+                    base = evs[:max(0, len(evs) - live_count.get(key, 0))]
+                try:
+                    chs, seed = await asyncio.to_thread(_compute, evs, base, quiet)
+                except Exception:
+                    log.exception("chapters failed")
+                else:
+                    if seed is not None and key not in settled_seen:
+                        settled_seen[key] = seed
+                        live_count.pop(key, None)
+                    fan_out({"type": "chapters", "session_id": sid, "agent_id": aid, "chapters": chs})
+                    seen = settled_seen.setdefault(key, set())
+                    new = [c for c in chs if c["settled"] and c["key"] not in seen]
+                    seen.update(c["key"] for c in new)
+                    queue_summaries(sid, [(aid, c) for c in reversed(new)])
+                if key not in again:
+                    return
+                quiet = again.pop(key)
+        finally:
+            computing.pop(key, None)
+
     def recompute(sid: str, aid: str, quiet: bool = False) -> None:
-        chs = chapters.chapters(watcher.agent_events(sid, aid), quiet=quiet)
-        fan_out({"type": "chapters", "session_id": sid, "agent_id": aid, "chapters": chs})
-        seen = settled_seen.setdefault((sid, aid), set())
-        new = [c for c in chs if c["settled"] and c["key"] not in seen]
-        seen.update(c["key"] for c in new)
-        queue_summaries(sid, [(aid, c) for c in reversed(new)])
+        """At most one compute per agent at a time; steps arriving meanwhile get one more run after it."""
+        key = (sid, aid)
+        if key in computing:
+            again[key] = again.get(key, False) or quiet
+        else:
+            computing[key] = asyncio.create_task(compute_loop(key, quiet))
 
     def flush() -> None:
         jobs = list(dirty)
         dirty.clear()
         for sid, aid in jobs:
-            try:
-                recompute(sid, aid)
-            except Exception:
-                log.exception("chapters failed")
+            recompute(sid, aid)
 
     def quiet_fire(sid: str) -> None:
         quiet_timers.pop(sid, None)
         for aid in quiet_agents.pop(sid, set()):
-            try:
-                recompute(sid, aid, quiet=True)
-            except Exception:
-                log.exception("chapters failed")
+            recompute(sid, aid, quiet=True)
 
     def chapter_event(ev: dict) -> None:
         sid, aid = ev["session_id"], ev.get("agent_id") or "main"
@@ -226,8 +262,12 @@ def create_app(
 
     def on_event(ev: dict) -> None:
         fan_out(ev)
-        if state["live"] and ev["type"] in (*STEP_TYPES, "result", "prompt"):
-            chapter_event(ev)
+        if state["live"]:
+            key = (ev["session_id"], ev.get("agent_id") or "main")
+            if key not in settled_seen:
+                live_count[key] = live_count.get(key, 0) + 1
+            if ev["type"] in (*STEP_TYPES, "result", "prompt"):
+                chapter_event(ev)
         if opener and state["live"] and ev["type"] in ("edit", "edit_result"):
             opener.maybe_open(ev["session_id"])
         tid = ev.get("tool_use_id")
@@ -260,7 +300,7 @@ def create_app(
             for h in quiet_timers.values():
                 h.cancel()
             quiet_timers.clear()
-            workers = [task, *summary_tasks.values()]
+            workers = [task, *summary_tasks.values(), *computing.values()]
             for t in workers:
                 t.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
@@ -321,7 +361,8 @@ def create_app(
         ts = {e["tool_use_id"]: e.get("ts") or "" for e in events if e.get("tool_use_id")}
         jobs = sorted(((a, c) for a, cs in chs.items() for c in cs), key=lambda j: ts.get(j[1]["steps"][-1], ""),
                       reverse=True)
-        chapter_done[session_id] = {r["chapter_key"] for r in saved if r.get("kind") == "chapter" and r.get("chapter_key")}
+        chapter_done.setdefault(session_id, set()).update(
+            r["chapter_key"] for r in saved if r.get("kind") == "chapter" and r.get("chapter_key"))
         queue_summaries(session_id, jobs)
         return {"events": events, "bubbles": old + live, "explanations": saved, "chapters": chs}
 
@@ -344,6 +385,13 @@ def create_app(
         step = _steps_by_id(watcher.agent_events(body.session_id, body.agent_id)).get(body.tool_use_id)
         if step is None:
             raise HTTPException(404)
+        saved = await asyncio.to_thread(explanations.load, home, body.session_id)
+        done = [r for r in saved if r.get("kind") == "step" and r.get("tool_use_id") == body.tool_use_id
+                and r.get("level") == body.level and r.get("text")]
+        if done:  # already explained at this level: no model call
+            return {"text": done[-1]["text"], "terms": [
+                {"term": r.get("term", ""), "meaning": r.get("meaning", "")} for r in saved
+                if r.get("kind") == "terms" and r.get("tool_use_id") == body.tool_use_id and r.get("level") == body.level]}
         if step["type"] == "edit" and "patch" not in step:  # the edit's result was not logged: use what it asked for
             step["patch"] = [{"lines": [f"-{x}" for x in (step.get("old_text") or "").split("\n") if x]
                               + [f"+{x}" for x in (step.get("new_text") or "").split("\n") if x]}]

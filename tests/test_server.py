@@ -531,3 +531,126 @@ def test_live_chapters_summaries_and_quiet_timer(tmp_path):
         assert len({m["chapter_key"] for m in sums}) == len(sums)  # each summarized once
         bubbles = [m for m in got if m["type"] == "bubble"]
         assert bubbles and all(b["level"] == "dev" and "terms" in b for b in bubbles)
+
+
+def summary_calls(seen):
+    return [x for x in seen if "ONE sentence" in x["messages"][0]["content"]]
+
+
+def wait_for(cond, secs=5):
+    for _ in range(int(secs * 20)):
+        if cond():
+            return True
+        time.sleep(0.05)
+    return cond()
+
+
+def test_first_live_step_queues_nothing_old(tmp_path):
+    seen = []
+    proj = tmp_path / "projects" / "proj2"
+    proj.mkdir(parents=True)
+    log2 = proj / "s2.jsonl"
+    log2.write_text(READ_READ_EDIT_EDIT.replace('"s1"', '"s2"'))  # r1:explore is settled before startup
+    with served(tmp_path, narrator_client=talking_client(seen)) as (c, key, _, ORIGIN):
+        with log2.open("a") as f:
+            f.write(edit_lines("e3", "2026-12-23T10:00:09Z", "2026-12-23T10:00:10Z").replace('"s1"', '"s2"'))
+        assert wait_for(lambda: any(x["messages"][0]["content"] != "" for x in seen))  # the live caption ran
+        time.sleep(0.8)
+        assert summary_calls(seen) == [] and chapter_records(tmp_path, "s2") == []
+
+
+def test_live_helper_chapters_stay_separate(tmp_path):
+    seen = []
+    with served(tmp_path, narrator_client=talking_client(seen)) as (c0, key, log, ORIGIN):
+        base = str(c0.base_url).rstrip("/")
+        sub = log.parent / "s1" / "subagents"
+        sub.mkdir(parents=True)
+
+        async def go():
+            got = []
+            async with httpx.AsyncClient(timeout=5, cookies={"mc_key": key}) as c:
+                async with c.stream("GET", f"{base}/api/stream") as r:
+                    (sub / "agent-h1.jsonl").write_text(READ_READ_EDIT_EDIT)
+                    async for ln in r.aiter_lines():
+                        if ln.startswith("data:"):
+                            m = json.loads(ln[5:])
+                            got.append(m)
+                            if m["type"] == "chapter_summary":
+                                return got
+
+        got = asyncio.run(asyncio.wait_for(go(), 5))
+        helper = [m for m in got if m["type"] == "chapters" and m["agent_id"] == "h1"]
+        assert helper and [c["key"] for c in helper[-1]["chapters"]] == ["r1:explore", "e1:build"]
+        assert not any(m["type"] == "chapters" and m["agent_id"] == "main" for m in got)  # main got no steps
+        s = [m for m in got if m["type"] == "chapter_summary"][0]
+        assert s["agent_id"] == "h1" and s["chapter_key"] == "r1:explore"
+
+
+def test_summaries_capped_at_two_at_once(tmp_path):
+    state = {"now": 0, "max": 0, "calls": 0}
+
+    async def handler(req):
+        body = json.loads(req.content)
+        if "ONE sentence" in body["messages"][0]["content"]:
+            state["now"] += 1
+            state["calls"] += 1
+            state["max"] = max(state["max"], state["now"])
+            await asyncio.sleep(0.2)
+            state["now"] -= 1
+        return httpx.Response(200, json={"message": {"content": "Did a thing."}})
+
+    proj = tmp_path / "projects" / "proj2"
+    proj.mkdir(parents=True)
+    old = time.time() - 3600
+    for sid in ("s2", "s3", "s4"):
+        p = proj / f"{sid}.jsonl"
+        p.write_text(READ_READ_EDIT_EDIT.replace('"s1"', f'"{sid}"'))
+        os.utime(p, (old, old))
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with served(tmp_path, narrator_client=client) as (c, key, _, ORIGIN):
+        for sid in ("s2", "s3", "s4"):
+            c.get(f"/api/sessions/{sid}/history?key={key}")
+        assert wait_for(lambda: state["calls"] == 6)  # 2 settled chapters each
+        assert state["max"] == 2
+
+
+def test_vanished_session_makes_no_model_call(tmp_path):
+    calls = []
+
+    async def handler(req):
+        if "ONE sentence" in json.loads(req.content)["messages"][0]["content"]:
+            calls.append(1)
+            await asyncio.sleep(1)
+        return httpx.Response(200, json={"message": {"content": "Did a thing."}})
+
+    proj = tmp_path / "projects" / "proj2"
+    proj.mkdir(parents=True)
+    p = proj / "s2.jsonl"
+    p.write_text(READ_READ_EDIT_EDIT.replace('"s1"', '"s2"'))
+    old = time.time() - 3600
+    os.utime(p, (old, old))
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with served(tmp_path, narrator_client=client) as (c, key, _, ORIGIN):
+        c.get(f"/api/sessions/s2/history?key={key}")  # queues e1:build then r1:explore
+        assert wait_for(lambda: calls)
+        p.unlink()
+        assert wait_for(lambda: all(s["id"] != "s2" for s in c.get(f"/api/sessions?key={key}").json()))
+        time.sleep(1.5)
+        assert len(calls) == 1  # the second job found no steps
+        assert [r["chapter_key"] for r in chapter_records(tmp_path, "s2")] == ["e1:build"]
+
+
+def test_explain_reuses_saved_text(tmp_path):
+    from mission_control.explanations import append
+    seen = []
+    append(tmp_path / "home", "s1", {"kind": "step", "tool_use_id": "tu1", "agent_id": "main",
+                                     "level": "dev", "text": "Saved dev words.", "ts": 1})
+    append(tmp_path / "home", "s1", {"kind": "terms", "tool_use_id": "tu1", "agent_id": "main",
+                                     "level": "dev", "term": "x", "meaning": "a value", "ts": 1})
+    with served(tmp_path, narrator_client=talking_client(seen, "Fresh words. Here.")) as (c, key, _, ORIGIN):
+        body = {"session_id": "s1", "agent_id": "main", "tool_use_id": "tu1", "level": "dev"}
+        r = c.post(f"/api/explain?key={key}", json=body, headers=ORIGIN).json()
+        assert r == {"text": "Saved dev words.", "terms": [{"term": "x", "meaning": "a value"}]}
+        assert not [x for x in seen if "+x = 2" in x["messages"][-1]["content"]]
+        r = c.post(f"/api/explain?key={key}", json={**body, "level": "beginner"}, headers=ORIGIN).json()
+        assert r["text"] == "Fresh words. Here."  # other level: asks the model
