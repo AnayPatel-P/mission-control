@@ -1,4 +1,4 @@
-import { S, $, el, sessionName, itemLabel, chapterRuns, phaseName, resultMark, failLine, failLabel } from "./state.js";
+import { S, $, el, sessionName, itemLabel, chapterRuns, phaseName, resultMark, failLine, failLabel, tailLines } from "./state.js";
 import { jump } from "./timeline.js";
 
 // ---------- story: every step with its explanation ----------
@@ -21,9 +21,11 @@ const asked = new Map(); // "sid|tid" -> "busy" or the text to show where the Ex
 let askVer = 0;
 const opened = new Set(); // "sid|tid" of failure outputs the viewer expanded
 
+const answered = new Map(); // "sid|tid" -> bubble, so an answer that lands after a tab switch shows on return
+
 async function askExplain(it) {
-  const key = S.tab.sid + "|" + it.tid;
   const tab = S.tab;
+  const key = tab.sid + "|" + it.tid;
   asked.set(key, "busy");
   askVer++;
   renderLog();
@@ -35,7 +37,7 @@ async function askExplain(it) {
     });
     const body = await r.json().catch(() => ({}));
     if (r.ok && body.text) {
-      if (S.tab === tab) S.bubbles.set(it.tid, { type: "bubble", tool_use_id: it.tid, text: body.text, terms: body.terms || [] });
+      answered.set(key, { type: "bubble", session_id: tab.sid, agent_id: tab.agent, tool_use_id: it.tid, text: body.text, terms: body.terms || [] });
     } else if (r.status === 404) {
       msg = "This step isn't in the session anymore.";
     } else {
@@ -66,7 +68,8 @@ function stepRow(it, i, btns) {
     const res = el("div", `log-res ${m.cls}`);
     const mark = el("span", `mark ${m.cls}`, m.sym);
     const why = r.ok || r.stopped ? "" : failLine(r);
-    const more = (r.output_tail || "").trim().split("\n").length > 1;
+    const rest = tailLines(r);
+    const more = rest.length > 1 || (rest[0] || "").trim().length > 160; // only when "more" shows something new
     const label = () => [mark, ...(m.sr ? [el("span", "sr", m.sr)] : []), ...(r.ok || r.stopped ? [] : [el("span", "log-fail", failLabel(r))]),
       ...(why ? [el("span", "log-err", why)] : [])];
     if (r.ok || r.stopped || !more) {
@@ -85,16 +88,14 @@ function stepRow(it, i, btns) {
   }
   if (!S.bubbles.has(it.tid)) {
     const state = asked.get(S.tab.sid + "|" + it.tid);
-    if (state && state !== "busy") {
-      li.append(el("p", "log-ask-msg", state));
-    } else {
-      const x = el("button", "log-explain", state === "busy" ? "Explaining…" : "Explain");
-      x.type = "button";
-      x.disabled = state === "busy";
-      x.setAttribute("aria-label", `Explain step ${i + 1}`);
-      x.addEventListener("click", () => askExplain(it));
-      li.append(x);
-    }
+    const failed = state && state !== "busy";
+    if (failed) li.append(el("p", "log-ask-msg", state));
+    const x = el("button", "log-explain", state === "busy" ? "Explaining…" : failed ? "Try again" : "Explain");
+    x.type = "button";
+    x.disabled = state === "busy";
+    x.setAttribute("aria-label", failed ? `Try explaining step ${i + 1} again` : `Explain step ${i + 1}`);
+    x.addEventListener("click", () => askExplain(it));
+    li.append(x);
   }
   return li;
 }
@@ -107,8 +108,8 @@ function chapterBox(run, btns) {
   sec.append(h);
   const sum = run.ch && S.summaries.get(run.ch.key);
   const first = run.idx.map((i) => S.items[i]).find((it) => explain(it));
-  if (sum) sec.append(el("p", "chap-sum", sum));
-  else if (first) sec.append(el("p", "chap-sum pending", explain(first)));
+  if (run.first && sum) sec.append(el("p", "chap-sum", sum));
+  else if (run.first && first) sec.append(el("p", "chap-sum pending", explain(first)));
   const ol = el("ol", "chap-steps");
   for (const i of run.idx) ol.append(stepRow(S.items[i], i, btns));
   sec.append(ol);
@@ -121,6 +122,12 @@ export function renderLog() {
   const box = $("log");
   if (box.hidden) return;
   const ol = $("log-list");
+  for (const [k, b] of answered) { // answers that came back while another tab was open
+    if (S.tab && b.session_id === S.tab.sid && b.agent_id === S.tab.agent) {
+      if (!S.bubbles.has(b.tool_use_id)) S.bubbles.set(b.tool_use_id, b);
+      answered.delete(k);
+    }
+  }
   const chs = S.chapters[S.tab?.agent];
   const sig = [S.items.length, S.bubbles.size, S.results.size, S.summaries.size, askVer].join("|");
   if (logDrawn.sig !== sig || logDrawn.tab !== S.tab || logDrawn.chs !== chs) {
@@ -128,8 +135,11 @@ export function renderLog() {
     const keep = ol.scrollTop;
     btns = [];
     const out = [];
+    const shown = new Set(); // a chapter split into several runs: prompt and summary on its first run only
     for (const run of chapterRuns()) {
-      if (run.ch?.prompt) {
+      run.first = !run.ch || !shown.has(run.ch);
+      if (run.ch) shown.add(run.ch);
+      if (run.first && run.ch?.prompt) {
         const p = el("li", "chap-prompt");
         p.append(el("h3", null, run.ch.prompt));
         out.push(p);

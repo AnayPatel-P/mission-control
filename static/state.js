@@ -62,10 +62,13 @@ export function chapterRuns() {
 // the last line that names an error, else the last line. Cut to about 160 characters.
 const FAIL_WORDS = /error|fail|exception|assert|invalid|not found|denied|traceback/i;
 const TALLY = /^[=\s]*\d+ (?:failed|passed|errors?)\b/i; // a test runner's count line, e.g. "1 failed, 4 passed"
-export function failLine(r) {
+export function tailLines(r) { // non-empty output lines, without the leading "Exit code N"
   const lines = (r?.output_tail || "").split("\n");
   if (/^\s*Exit code \d+\s*$/.test(lines[0] || "")) lines.shift();
-  const full = lines.filter((x) => x.trim());
+  return lines.filter((x) => x.trim());
+}
+export function failLine(r) {
+  const full = tailLines(r);
   const line = (full.findLast((x) => FAIL_WORDS.test(x) && !TALLY.test(x)) || full[full.length - 1] || "").trim();
   return line.length > 160 ? line.slice(0, 159) + "…" : line;
 }
