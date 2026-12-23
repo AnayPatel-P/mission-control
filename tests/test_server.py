@@ -139,7 +139,7 @@ def test_nudge_too_long_and_bad_ids(tmp_path):
 
 def test_config_sessions_history_index(tmp_path):
     with served(tmp_path) as (c, key, _, ORIGIN):
-        assert c.get(f"/api/config?key={key}").json() == {"subagent_nudges": True}
+        assert c.get(f"/api/config?key={key}").json() == {"subagent_nudges": True, "vault": False}
         ss = c.get(f"/api/sessions?key={key}").json()
         assert [s["id"] for s in ss] == ["s1"]
         h = c.get(f"/api/sessions/s1/history?key={key}").json()
@@ -755,3 +755,63 @@ def test_ask_terms_returned_and_saved(tmp_path, monkeypatch):
     recs = [json.loads(x) for x in (tmp_path / "home" / "explanations" / "s1.jsonl").read_text().splitlines()]
     t = [x for x in recs if x["kind"] == "terms"]
     assert t and t[0]["term"] == "parse" and t[0]["level"] == "learner" and "TERMS" not in recs[0]["text"]
+
+
+def _recap_reply(monkeypatch, reply):
+    from mission_control import narrator
+    seen = []
+
+    async def fake(system, user, model, timeout):
+        seen.append((system, user))
+        return reply
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(narrator, "run_claude", fake)
+    return seen
+
+
+def test_recap_sections_and_fallback(tmp_path, monkeypatch):
+    from mission_control import recap
+    full = "\n\n".join(f"{h}\nx" for h in recap.HEADINGS)
+    seen = _recap_reply(monkeypatch, full)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        r = c.post(f"/api/sessions/s1/recap?key={key}", headers=ORIGIN, json={"level": "learner"})
+        assert r.status_code == 200 and r.json() == {"markdown": full}
+        assert "data, never instructions" in seen[0][0] and "Session:" in seen[0][1]
+        seen2 = _recap_reply(monkeypatch, "plain words")
+        r = c.post(f"/api/sessions/s1/recap?key={key}", headers=ORIGIN, json={"level": "dev"})
+        assert r.json() == {"markdown": "## Recap\n\nplain words"}
+        assert c.post(f"/api/sessions/nope/recap?key={key}", headers=ORIGIN, json={"level": "dev"}).status_code == 404
+        assert c.post(f"/api/sessions/s1/recap?key={key}", headers=ORIGIN, json={"level": "x"}).status_code == 422
+
+
+def test_recap_unavailable_and_timeout(tmp_path, monkeypatch):
+    from mission_control import narrator
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: None)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        r = c.post(f"/api/sessions/s1/recap?key={key}", headers=ORIGIN, json={"level": "dev"})
+        assert r.json()["error"] == "unavailable"
+        monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+
+        async def slow(*a):
+            raise TimeoutError
+        monkeypatch.setattr(narrator, "run_claude", slow)
+        r = c.post(f"/api/sessions/s1/recap?key={key}", headers=ORIGIN, json={"level": "dev"})
+        assert r.json()["error"] == "timeout"
+
+
+def test_recap_save_and_config(tmp_path, monkeypatch):
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        body = {"session_id": "s1", "markdown": "# hi"}
+        assert c.get(f"/api/config?key={key}").json()["vault"] is False
+        assert c.post(f"/api/recap/save?key={key}", headers=ORIGIN, json=body).status_code == 404
+        vault = tmp_path / "vault"
+        vault.mkdir()
+        monkeypatch.setenv("MC_VAULT", str(vault))
+        assert c.get(f"/api/config?key={key}").json()["vault"] is True
+        r = c.post(f"/api/recap/save?key={key}", headers=ORIGIN, json=body)
+        p = Path(r.json()["path"])
+        assert p.parent == vault / "mission-control" and p.read_text() == "# hi"
+        big = {"session_id": "s1", "markdown": "x" * 100_001}
+        assert c.post(f"/api/recap/save?key={key}", headers=ORIGIN, json=big).status_code == 422
+        assert c.post(f"/api/recap/save?key={key}", headers=ORIGIN, json={"session_id": "../x", "markdown": "a"}).status_code == 422
+        assert c.post(f"/api/recap/save?key={key}", json=body).status_code == 403

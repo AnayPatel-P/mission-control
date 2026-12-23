@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import time
+from datetime import date
 from pathlib import Path
 from typing import Callable, Literal
 from urllib.parse import urlencode
@@ -17,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import ask, chapters, explanations, inbox, repos
+from . import ask, chapters, explanations, inbox, recap, repos
 from . import narrator as narrator_mod
 from .mask import mask_text
 from .opener import QUIET_S, AutoOpener
@@ -334,7 +335,7 @@ def create_app(
 
     @app.get("/api/config")
     async def config():
-        return {"subagent_nudges": SUBAGENT_NUDGES}
+        return {"subagent_nudges": SUBAGENT_NUDGES, "vault": recap.vault_dir() is not None}
 
     @app.get("/api/sessions")
     async def sessions():
@@ -442,6 +443,50 @@ def create_app(
             save(body.session_id, {**base, "kind": "ask", "question": body.question, "text": text})
             save_terms(body.session_id, terms, base)
             return {"answer": text, "terms": terms}
+
+    class RecapIn(BaseModel):
+        level: Level
+        agent_id: str = Field("main", pattern=ID_RE)
+
+    def _title(session_id: str) -> str:
+        return next((s["title"] for s in watcher.sessions() if s["id"] == session_id), session_id)
+
+    @app.post("/api/sessions/{session_id}/recap")
+    async def make_recap(session_id: str, body: RecapIn):
+        if not re.fullmatch(ID_RE, session_id):
+            raise HTTPException(404)
+        events = await asyncio.to_thread(watcher.agent_events, session_id, body.agent_id)
+        if not events:
+            raise HTTPException(404)
+        saved = await asyncio.to_thread(explanations.load, home, session_id)
+        chs = await asyncio.to_thread(chapters.chapters, events)
+        summaries = {r["chapter_key"]: r["text"] for r in saved
+                     if r.get("kind") == "chapter" and r.get("chapter_key") and r.get("text")}
+        terms = list({r["term"]: r for r in saved if r.get("kind") == "terms" and r.get("term")}.values())
+        asks = [r for r in saved if r.get("kind") == "ask" and r.get("question")]
+        files, results = recap.collect(events)
+        material = recap.recap_input(_title(session_id), chs, summaries, results, files, terms, asks)
+        try:
+            md = await recap.make(recap.system_prompt(body.level), material, ask.model())
+        except ask.AskUnavailable:
+            return {"error": "unavailable", "message": ask.UNAVAILABLE}
+        except ask.AskTimeout:
+            return {"error": "timeout", "message": ask.TIMED_OUT}
+        return {"markdown": md}
+
+    class RecapSaveIn(BaseModel):
+        session_id: str = Field(pattern=ID_RE)
+        markdown: str
+
+    @app.post("/api/recap/save")
+    async def save_recap(body: RecapSaveIn):
+        vault = recap.vault_dir()
+        if vault is None:
+            raise HTTPException(404, "No vault found.")
+        if len(body.markdown.encode("utf-8")) > recap.MAX_MD:
+            raise HTTPException(422, "Recap is too long.")
+        path = await asyncio.to_thread(recap.save, body.markdown, _title(body.session_id), date.today(), vault)
+        return {"path": str(path)}
 
     def repo_path(repo_id: str) -> Path:
         if code_root is None or not re.match(repos.REPO_RE, repo_id):
