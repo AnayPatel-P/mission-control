@@ -181,6 +181,7 @@ export function setFollow(on) {
 function maybeFollow(ev) {
   if (ev.type !== "edit" && ev.type !== "bash") return;
   if (!S.follow || S.browse || !S.tab || ev.session_id === S.tab.sid) return;
+  if (document.querySelector(".ask-card")) return; // don't pull the page away from an open Bevo answer
   const agent = ev.agent_id || "main";
   const s = S.sessions.find((x) => x.id === ev.session_id);
   if (!s || !s.agents.includes(agent)) return; // not listed yet: refreshSoon runs, the next edit or Bash follows
@@ -294,7 +295,7 @@ export async function selectTab(sid, agent) {
   Object.assign(S, {
     tab: { sid, agent }, items: [], seen: new Set(), notes: new Map(), bubbles: new Map(),
     firstTs: 0, lastTs: 0, cursor: -1, target: -1, live: true, liveSeen: -1, replaying: false,
-    loading: true, buffer: [], chapters: {}, results: new Map(), summaries: new Map(),
+    loading: true, buffer: [], chapters: {}, results: new Map(), summaries: new Map(), asks: new Map(),
   });
   renderTabs();
   renderNudge();
@@ -321,6 +322,12 @@ export async function selectTab(sid, agent) {
   for (const pass of [false, true]) { // any saved summary, then the ones at the viewer's level win
     for (const r of hist.explanations || []) {
       if (r.kind === "chapter" && r.chapter_key && r.text && (!pass || r.level === lvl)) S.summaries.set(r.chapter_key, r.text);
+    }
+  }
+  for (const r of hist.explanations || []) { // "You asked" lines under their step in the Story
+    if (r.kind === "ask" && r.tool_use_id && r.question && r.text && (r.agent_id || "main") === agent) {
+      if (!S.asks.has(r.tool_use_id)) S.asks.set(r.tool_use_id, []);
+      S.asks.get(r.tool_use_id).push({ question: r.question, text: r.text });
     }
   }
   S.loading = false;

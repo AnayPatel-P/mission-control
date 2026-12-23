@@ -36,6 +36,7 @@ export const S = {
   chapters: {}, // agent_id -> [{key, phase, steps, prompt, settled}]
   results: new Map(), // tool_use_id -> Bash result {ok, exit_code, stopped, output_tail}
   summaries: new Map(), // chapter key -> one-sentence summary
+  asks: new Map(), // tool_use_id -> [{question, text}] the viewer asked Bevo about that step
 };
 
 // Phase names shown next to every color, so color is never the only signal.

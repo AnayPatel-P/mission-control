@@ -65,9 +65,14 @@
       </div>
 
       <div class="foot">
+        <div class="talk-card" id="talk-card"></div>
         <form class="talk" id="talk">
-          <label class="sr" for="nudge">Nudge this session</label>
+          <label class="sr" for="nudge" id="nudge-label">Nudge this session</label>
           <div class="talk-row">
+            <div class="talk-sw" role="group" aria-label="Who you're talking to">
+              <button type="button" id="talk-ask" aria-pressed="true">Ask Bevo</button>
+              <button type="button" id="talk-nudge" aria-pressed="false">Nudge Claude</button>
+            </div>
             <input id="nudge" name="text" maxlength="2000" autocomplete="off" enterkeyhint="send"
               placeholder="Tell this session something (arrives before its next step)">
             <button type="submit" id="nudge-send">Nudge</button>

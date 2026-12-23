@@ -8,7 +8,7 @@ export function explain(it) {
 }
 
 const LEVELS = ["beginner", "learner", "dev"];
-function level() {
+export function level() {
   try {
     const v = localStorage.getItem("mc.level");
     return LEVELS.includes(v) ? v : "beginner";
@@ -20,6 +20,15 @@ function level() {
 const asked = new Map(); // "sid|tid" -> "busy" or the text to show where the Explain button was
 let askVer = 0;
 const opened = new Set(); // "sid|tid" of failure outputs the viewer expanded
+
+// An Ask Bevo answer about a step; it shows under that step if the tab is still open (else on return, from history).
+export function addAsk(sid, agent, tid, question, text) {
+  if (S.tab?.sid !== sid || S.tab?.agent !== agent) return;
+  if (!S.asks.has(tid)) S.asks.set(tid, []);
+  S.asks.get(tid).push({ question, text });
+  askVer++;
+  renderLog();
+}
 
 const answered = new Map(); // "sid|tid" -> bubble, so an answer that lands after a tab switch shows on return
 
@@ -86,6 +95,14 @@ function stepRow(it, i, btns) {
     }
     li.append(res);
   }
+  (S.asks.get(it.tid) || []).forEach((q, n) => {
+    const key = `ask|${S.tab.sid}|${it.tid}|${n}`;
+    const d = el("details", "log-asked");
+    d.open = opened.has(key);
+    d.addEventListener("toggle", () => (d.open ? opened.add(key) : opened.delete(key)));
+    d.append(el("summary", null, `You asked: ${q.question}`), el("p", null, q.text));
+    li.append(d);
+  });
   if (!S.bubbles.has(it.tid)) {
     const state = asked.get(S.tab.sid + "|" + it.tid);
     const failed = state && state !== "busy";
