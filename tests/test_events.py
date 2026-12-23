@@ -331,3 +331,7 @@ def test_clean_title_many_blocks_fast():
     t = time.time()
     assert clean_title("<a>x</a>" * 40000 + "hello") == "hello"
     assert time.time() - t < 0.05
+
+
+def test_clean_title_unwraps_pasted_content():
+    assert clean_title('<pasted_content id="x">Build me a CLI</pasted_content>') == "Build me a CLI"

@@ -15,7 +15,7 @@ _NAME_ATTR = re.compile(r'\sname="([^"\n]{1,80})"')
 
 
 def clean_title(text: str, limit: int = 60) -> str:
-    i, n, sched = 0, len(text), ""
+    i, n, sched, unwrapped = 0, len(text), "", False
     while True:
         while i < n and text[i].isspace():
             i += 1
@@ -26,11 +26,18 @@ def clean_title(text: str, limit: int = 60) -> str:
         close = text.find(f"</{m.group(1)}>", gt + 1) if gt >= 0 else -1
         if close < 0:
             break
+        if m.group(1) == "pasted_content":  # the user's own text: unwrap, keep the inside
+            unwrapped = True
+            i = gt + 1
+            continue
         if m.group(1) == "scheduled-task" and not sched:
             nm = _NAME_ATTR.search(text, m.end(), gt)
             sched = nm.group(1) if nm else ""
         i = close + len(m.group(1)) + 3
-    rest = " ".join(text[i : i + 4000].split())
+    rest = text[i : i + 4000]
+    if unwrapped:
+        rest = rest.replace("</pasted_content>", " ")
+    rest = " ".join(rest.split())
     if not rest and sched:
         rest = f"Scheduled: {sched}"
     return mask_text(rest)[:limit].rstrip()
