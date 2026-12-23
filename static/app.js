@@ -6,7 +6,7 @@ import { getJSON } from "./api.js";
 import { typingPlan, message, setMode } from "./editor.js";
 import { jump, replay, goLive, tickPos } from "./timeline.js";
 import { toggleLog, copyStory } from "./story.js";
-import { refreshSessions, openStream } from "./sessions.js";
+import { refreshSessions, openStream, openPicker } from "./sessions.js";
 import { renderNudge, sendNudge, updateLeft } from "./nudge.js";
 import "./projects.js";
 
@@ -40,6 +40,16 @@ bar.addEventListener("keydown", (e) => {
   else if (e.key === "End") jump(S.items.length - 1);
   else return;
   e.preventDefault();
+});
+
+// `/` (outside text fields) and Cmd-K / Ctrl-K open the session picker.
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.closest?.("input, textarea, select, [contenteditable]");
+  const cmdK = (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K");
+  if (cmdK || (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey)) {
+    e.preventDefault();
+    openPicker();
+  }
 });
 
 // Tells the server a page is on screen, so it may auto-open a tab again later.

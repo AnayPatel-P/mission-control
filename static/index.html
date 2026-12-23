@@ -18,7 +18,29 @@
       <button type="button" class="tab proj-btn" id="proj-btn" aria-expanded="false" aria-controls="proj-list" aria-pressed="false">Projects ▾</button>
       <ul class="proj-list" id="proj-list" hidden></ul>
     </div>
-    <nav class="tabs" id="tabs" aria-label="Sessions"></nav>
+    <div class="pick" id="pick">
+      <button type="button" class="pick-btn" id="pick-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="pick-pop">
+        <span class="dot idle" id="pick-dot" aria-hidden="true"></span>
+        <span class="sr" id="pick-state"></span>
+        <b class="pick-title" id="pick-title">Loading sessions…</b>
+        <span class="pick-meta" id="pick-meta"></span>
+        <span class="pick-count" id="pick-count"></span>
+        <span class="pick-caret" aria-hidden="true">▾</span>
+      </button>
+      <div class="pick-pop" id="pick-pop" hidden>
+        <div class="pick-head">
+          <button type="button" class="pick-follow" id="pick-follow" aria-pressed="true">Follow active</button>
+          <label class="sr" for="pick-filter">Filter sessions by title or folder</label>
+          <input id="pick-filter" type="text" role="combobox" aria-expanded="true" aria-autocomplete="list"
+            aria-controls="pick-list pick-yday" autocomplete="off" spellcheck="false" placeholder="Filter by title or folder">
+        </div>
+        <div class="pick-list" id="pick-list" role="listbox" aria-label="Sessions from today"></div>
+        <button type="button" class="pick-yday-btn" id="pick-yday-btn" aria-expanded="false" aria-controls="pick-yday" hidden></button>
+        <div class="pick-list" id="pick-yday" role="listbox" aria-label="Sessions from yesterday" hidden></div>
+        <p class="pick-empty" id="pick-empty" hidden></p>
+      </div>
+    </div>
+    <p class="follow-chip" id="follow-chip" role="status" hidden>Following: <span id="follow-title"></span> · <button type="button" id="follow-stay">stay here</button></p>
     <p class="stat" id="stat"></p>
   </header>
 

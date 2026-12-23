@@ -30,6 +30,9 @@ export const S = {
   activity: new Map(), // "sid|agent" -> ms of last live event
   browse: null, // {repo, path} while browsing a project, else null
   codeOnScreen: false, // the code pane holds an edit (not a Bash card or a message)
+  follow: true, // move to the session that is editing, unless picked by hand lately
+  pickedAt: 0, // ms of the last hand pick in the session picker
+  followed: null, // session id follow moved the page to (shows the chip)
 };
 
 export function el(tag, cls, text) {

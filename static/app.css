@@ -46,7 +46,6 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: .55; }
 
 /* top bar */
 .top { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--bg-deep); min-width: 0; }
-.tabs { display: flex; gap: 6px; overflow-x: auto; min-width: 0; flex: 1 1 auto; scrollbar-width: thin; }
 .tab { position: relative; flex: none; min-height: var(--hit); padding: 4px 10px; border: 0; border-radius: var(--r); background: none; font-size: 0.75rem; color: var(--muted); display: flex; gap: 6px; align-items: center; white-space: nowrap; transition: background-color 120ms ease, color 120ms ease; }
 .tab:hover { color: var(--text-hi); }
 .tab[aria-pressed="true"] { background: var(--panel); color: var(--text-hi); }
@@ -192,3 +191,37 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: .55; }
 .rf-btn.touched { color: var(--text-hi); }
 .rf-btn[aria-current="true"] { background: var(--hot); color: var(--text-hi); }
 .log[hidden] { display: none; }
+
+/* ---------- session picker ---------- */
+.pick { position: relative; flex: 1 1 18rem; min-width: 0; }
+.pick-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--hit); padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--r); background: var(--panel); color: var(--text); text-align: left; white-space: nowrap; }
+.pick-btn:hover, .pick-btn[aria-expanded="true"] { border-color: var(--muted); }
+.pick-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-hi); font-weight: 600; }
+.pick-meta { flex: none; color: var(--muted); font-size: 0.75rem; }
+.pick-meta:not(:empty)::before { content: "· "; }
+.pick-count { margin-left: auto; flex: none; color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.pick-caret { flex: none; color: var(--muted); }
+.pick-pop { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: min(28rem, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow: auto; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: 0 12px 30px #01040999; }
+.pick-head { display: flex; flex-direction: column; gap: 6px; padding: 2px 2px 6px; }
+.pick-head input { min-height: var(--hit); padding: 4px 10px; background: var(--bg-deep); border: 1px solid var(--border); border-radius: var(--r); color: var(--text-hi); font-size: 0.75rem; }
+.pick-head input::placeholder { color: var(--muted); }
+.pick-follow { align-self: flex-start; min-height: calc(var(--hit) - 4px); padding: 2px 10px; border: 1px solid var(--border); border-radius: var(--r); background: none; color: var(--muted); font-size: 0.75rem; }
+.pick-follow::before { content: "○ "; }
+.pick-follow[aria-pressed="true"] { color: var(--text-hi); border-color: var(--ut); }
+.pick-follow[aria-pressed="true"]::before { content: "✓ "; }
+.pick-list[hidden], .pick-pop[hidden], .follow-chip[hidden] { display: none; }
+.pick-lab { margin: 6px 8px 2px; font-size: 0.625rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.pick-opt { display: flex; align-items: center; gap: 8px; min-height: var(--hit); padding: 4px 8px; border-radius: var(--r); cursor: pointer; color: var(--text); }
+.pick-opt .pick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-opt small { margin-left: auto; flex: none; color: var(--muted); font-size: 0.6875rem; }
+.pick-opt.sub { padding-left: 26px; color: var(--muted); font-size: 0.75rem; }
+.pick-opt:hover { background: var(--line); }
+.pick-opt.act { background: var(--hot); color: var(--text-hi); }
+.pick-opt[aria-selected="true"] .pick-name { color: var(--accent); }
+.pick-opt[aria-selected="true"] .pick-name::after { content: " ●"; }
+.pick-yday-btn { display: block; width: 100%; min-height: var(--hit); margin-top: 4px; padding: 2px 8px; border: 0; border-radius: var(--r); background: none; color: var(--muted); font-size: 0.6875rem; letter-spacing: .08em; text-transform: uppercase; text-align: left; }
+.pick-yday-btn:hover { color: var(--text-hi); }
+.pick-empty { margin: 0; padding: 8px 10px; font-size: 0.75rem; color: var(--muted); }
+.follow-chip { flex: none; margin: 0; padding: 2px 4px 2px 10px; border: 1px solid var(--ut); border-radius: 12px; font-size: 0.6875rem; color: var(--text-hi); white-space: nowrap; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; }
+.follow-chip button { min-height: calc(var(--hit) - 8px); padding: 0 6px; border: 0; border-radius: 10px; background: none; color: var(--accent); text-decoration: underline; font-size: inherit; }
+@media (max-width: 700px) { .pick { flex-basis: 100%; order: -1; } .pick-meta { display: none; } }
