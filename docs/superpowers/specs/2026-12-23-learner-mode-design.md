@@ -1,6 +1,6 @@
 # Mission Control: learner mode
 
-Date: 2026-12-23. Status: draft, waiting for Anay's approval.
+Date: 2026-12-23. Status: approved. Approved by Anay 2026-12-23.
 
 ## Intent
 
