@@ -23,13 +23,13 @@ def clean_title(text: str, limit: int = 60) -> str:
         if not m:
             break
         gt = text.find(">", m.end(), m.end() + 2000)
-        close = text.find(f"</{m.group(1)}>", gt + 1) if gt >= 0 else -1
-        if close < 0:
-            break
-        if m.group(1) == "pasted_content":  # the user's own text: unwrap, keep the inside
+        if gt >= 0 and m.group(1) == "pasted_content":  # the user's own text: unwrap, keep the inside
             unwrapped = True
             i = gt + 1
             continue
+        close = text.find(f"</{m.group(1)}>", gt + 1) if gt >= 0 else -1
+        if close < 0:
+            break
         if m.group(1) == "scheduled-task" and not sched:
             nm = _NAME_ATTR.search(text, m.end(), gt)
             sched = nm.group(1) if nm else ""
