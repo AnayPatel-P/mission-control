@@ -181,7 +181,8 @@ export function setFollow(on) {
 function maybeFollow(ev) {
   if (ev.type !== "edit" && ev.type !== "bash") return;
   if (!S.follow || S.browse || !S.tab || ev.session_id === S.tab.sid) return;
-  if (document.querySelector(".ask-card")) return; // don't pull the page away from an open Bevo answer
+  // don't pull the page away while Bevo is answering or the viewer is in the answer card
+  if ([...document.querySelectorAll(".ask-card")].some((c) => c.dataset.busy || c.matches(":focus-within"))) return;
   const agent = ev.agent_id || "main";
   const s = S.sessions.find((x) => x.id === ev.session_id);
   if (!s || !s.agents.includes(agent)) return; // not listed yet: refreshSoon runs, the next edit or Bash follows

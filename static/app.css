@@ -219,7 +219,7 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: .55; }
 :root { --cream: #f4ead8; --cream-fg: #2b1a0a; --cream-hd: #9a4600; --cream-dim: #6e5a44; }
 .ln[data-n]:hover { background: var(--hot-dim); }
 .ln[data-n]:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-.ask-line { position: sticky; right: 6px; align-self: center; margin-left: 6px; padding: 0 7px; border: 0; border-radius: 10px; background: var(--ut); color: #fff; font: 0.6875rem/1.6 var(--sans); white-space: nowrap; }
+.ask-line { position: sticky; right: 6px; align-self: center; margin-left: 6px; padding: 0 7px; border: 0; border-radius: 10px; background: var(--ut); color: #fff; font: 0.6875rem/1.6 var(--sans); white-space: nowrap; user-select: none; -webkit-user-select: none; }
 .ask-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ask-card { background: var(--cream); color: var(--cream-fg); border-radius: 10px; padding: 8px 12px 10px; box-shadow: 0 8px 24px #01040999; font: 0.8125rem/1.45 var(--sans); white-space: normal; }
 .ask-card:focus { outline: 2px solid var(--ut); outline-offset: 2px; }

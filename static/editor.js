@@ -312,9 +312,11 @@ export function makeCard(title, base, onClose) {
     const ctl = inflight = card.ctl = new AbortController();
     wait.hidden = false;
     send.disabled = true;
+    box.dataset.busy = "1";
     const r = await postAsk({ ...body, question, level: level(), history: card.turns.slice(-3) }, ctl.signal);
     if (inflight === ctl) inflight = null;
     card.ctl = null;
+    delete box.dataset.busy;
     wait.hidden = true;
     send.disabled = false;
     if (r.answer != null) {
@@ -348,7 +350,7 @@ export function makeCard(title, base, onClose) {
   return card;
 }
 
-let lineCard = null; // {card, lines}
+let lineCard = null; // {card, lines, tid}
 
 function rowFor(n) {
   return $("code").querySelector(`.ln[data-n="${n}"]`);
@@ -361,8 +363,9 @@ function placeCard() {
   box.style.left = `${code.scrollLeft + 48}px`;
 }
 
-function keepCard() { // re-rendered code keeps the open card on its line
+function keepCard() { // a redraw of the same edit keeps the open card on its line; any other step closes it
   if (!lineCard) return;
+  if (shownEdit?.tid !== lineCard.tid) return lineCard.card.close(true);
   $("code").append(lineCard.card.el);
   placeCard();
 }
@@ -382,7 +385,7 @@ export function openAskCard(lines) {
       if (lineCard?.card === card) lineCard = null;
       if (!quiet) (rowFor(a) || $("code")).focus({ preventScroll: true });
     });
-  lineCard = { card, lines: [a, b] };
+  lineCard = { card, lines: [a, b], tid: it.tid };
   keepCard();
   card.el.focus({ preventScroll: true });
   card.el.scrollIntoView?.({ block: "nearest" });
@@ -422,9 +425,15 @@ codeBox.addEventListener("mouseleave", () => {
 codeBox.addEventListener("focusin", (e) => {
   if (!S.browse && e.target.matches?.(".ln[data-n]")) attach(e.target, [Number(e.target.dataset.n), Number(e.target.dataset.n)]);
 });
-codeBox.addEventListener("mouseup", () => {
-  const sel = !S.browse && selRange();
-  if (sel) attach(sel.row, sel.range);
+let selTimer = 0; // mouse or Shift+arrow selections across lines get the range button
+document.addEventListener("selectionchange", () => {
+  clearTimeout(selTimer);
+  selTimer = setTimeout(() => {
+    const sel = !S.browse && selRange();
+    if (sel) return attach(sel.row, sel.range);
+    const row = askBtn.parentNode; // selection gone: back to that one line
+    if (row?.dataset?.n && askRange[0] !== askRange[1]) attach(row, [Number(row.dataset.n), Number(row.dataset.n)]);
+  }, 150);
 });
 codeBox.addEventListener("keydown", (e) => {
   const t = e.target;
