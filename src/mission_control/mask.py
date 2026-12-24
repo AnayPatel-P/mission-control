@@ -45,8 +45,26 @@ def _entropy(s: str) -> float:
     return -sum(c / n * math.log2(c / n) for c in Counter(s).values())
 
 
+_PATH_PART = re.compile(r"[A-Z]?[a-z0-9_-]{0,64}")
+
+
+def _looks_like_path(tok: str, prev: str = "") -> bool:
+    # "/private/tmp/claude-501/..." reads as one long token with digits; a real path starts with
+    # "/", has 3+ slashes, and every part is a plain name (at most a leading capital).
+    # Random base64 has caps mid-part, so a secret with slashes still gets masked.
+    # A token right after "." or "~" (".superpowers/...", "~/code/...") continues a path too.
+    parts = tok.split("/")
+    if tok.startswith("/"):
+        parts = parts[1:]
+    elif not (prev in ".~" and prev):
+        return False
+    return tok.count("/") >= 3 and all(p and _PATH_PART.fullmatch(p) for p in parts)
+
+
 def _mask_entropy(m: re.Match) -> str:
     tok = m.group(0)
+    if _looks_like_path(tok, m.string[m.start() - 1] if m.start() else ""):
+        return tok
     mixed = sum(c.isdigit() or c in "+=" for c in tok)
     if _HEX.fullmatch(tok) or mixed < len(tok) * 0.1 or _entropy(tok) < 4.0:
         return tok

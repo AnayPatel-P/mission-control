@@ -160,3 +160,14 @@ def test_spaced_assignment():
         "user = admin2024",
     ]:
         assert mask_text(code) == code
+
+
+def test_file_paths_with_digits_stay_readable():
+    for p in ["/private/tmp/claude-501/s/713287765936/scratchpad/mc-rec/code/demo/fetch.py",
+              "/Users/anaypatel/code/mission-control/.superpowers/brainstorm/76446-1798042882/content/layout.html",
+              "~/code/proj-2024/src/app_v2/handlers/user123.py"]:
+        assert mask_text(f"Read {p}") == f"Read {p}"
+    # high-entropy secrets with slashes are still masked, including ones shaped like a path
+    for s in ["/aB3xK9/Qw7Zp2LmN8vR4tY6uI1oP5sD3fG7hJ0kL2", "/q8Zx3K/r7Lm2N/p4Vw9T/s6Yb1Q/k3Hd5Jf7Gt2", ".a9F3kQ/7xLp2N/mR4tY6/uI1oP5sD3fG7hJ0kL2zz",
+              "/Zr8kQ2pLw9/Xm4Tn7Bv1C/Hy6Ds3Fq0J/Wk5Gu2Ae9R"]:
+        assert s not in mask_text(f"value {s} here"), s
