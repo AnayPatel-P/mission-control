@@ -2,11 +2,27 @@
 
 A localhost page that replays what a Claude Code session is doing, as it happens. It tails the session logs in `~/.claude/projects` and types each edit into a code pane the way a person would: lines that get replaced flash red and disappear, then the new lines type in one at a time. It keeps a file tree and a timeline of every step (edits, commands, file reads, searches) you can scrub. Bevo, a longhorn in the corner, explains each step in two plain sentences: what Claude just did and why, written so someone who doesn't code could follow it.
 
-The **Story** button opens every step with its explanation in one list. Click a step to jump to it, or copy the whole thing as text, so you can answer the "what did it actually do?" question in a meeting yourself. There is also a nudge box: type a message and a hook delivers it to the session before its next step (or at the end of its turn). Nudges always arrive, but a session may treat one as untrusted and ignore it, subagents especially. Once a turn has ended, a nudge comes back as idle instead of queued (type in the chat then), so a late one can't land in some later, unrelated turn.
+There is also a nudge box: type a message and a hook delivers it to the session before its next step (or at the end of its turn). Nudges always arrive, but a session may treat one as untrusted and ignore it, subagents especially. Once a turn has ended, a nudge comes back as idle instead of queued (type in the chat then), so a late one can't land in some later, unrelated turn.
 
 The **Projects** button lists every git repo in your code folder and lets you read any file in it, read-only. It only shows files git tracks, so ignored files like `.env` never appear, and file contents go through the same secret masking.
 
 ![Mission Control replaying an edit, with Bevo explaining it and the Story panel open](docs/screenshots/mission-control.png)
+
+## Learning from a session
+
+**Pick a session.** The picker in the header lists today's and yesterday's sessions, with their helpers, and filters by title or folder (`Cmd+K` or `/`). With **Follow active** on, the page moves to whichever session is editing or running commands. Picking one yourself holds it for a while, and a chip offers **stay here**.
+
+**Read it in chapters.** The **Story** button lists every step, grouped under what you asked and into chapters: Explore, Build, Test, Fix, Run. Test runs show ✓ or ✗, and a failed one shows the error line. Each finished chapter gets a one-sentence summary. Click a step to jump to it, or copy the whole story as text, so you can answer "what did it actually do?" in a meeting yourself.
+
+**Ask when you're stuck.** Press **Explain** on any step that has no explanation yet. The box at the bottom asks Bevo about the session, and **Nudge Claude** switches it to the nudge box. To ask about code, hover a line (or select a few) and press **? ask**. From the keyboard, arrow to a line and press Enter. Asking Bevo never sends anything to the session.
+
+**Set your level.** **Beginner** (the default) uses everyday words and no code. **Learner** names the concept and why it's done that way. **Dev** is terse and talks patterns and trade-offs. New explanations follow the level; ones already written stay as they are.
+
+**Words you've seen.** Terms Bevo explains collect under the file tree. Click one to see its meaning again.
+
+**Recap.** One page on what got built, how it went (including what failed and how it was fixed), the files touched, words to know and the questions you asked. Download it as Markdown or copy it. If you keep notes in a folder, **Save to vault** writes it to `mission-control/` inside that folder. The button shows only when the folder exists: `~/code/second-brain/raw`, or whatever `MC_VAULT` points to.
+
+Ask Bevo and Recap use the `claude` CLI with your own login, so run `claude` once and sign in first. They count toward your Claude plan, run with no tools and aren't saved as sessions. This is true even when Ollama does the narrating. Bevo's words are saved under `MC_HOME`, so they're still there after a reload.
 
 ## Install
 
@@ -41,16 +57,25 @@ When a session starts editing and no page is open, it opens the page behind your
 | Variable | Default | What it does |
 |---|---|---|
 | `MC_PORT` | `7788` | Port to listen on (always on 127.0.0.1). |
-| `MC_HOME` | `~/.claude/mission-control` | Where the key and the nudge inbox live. |
+| `MC_HOME` | `~/.claude/mission-control` | Where the key, the nudge inbox and saved explanations live. |
 | `MC_PROJECTS` | `~/.claude/projects` | Where Claude Code session logs are read from. |
 | `MC_AUTO_OPEN` | `on` | `off` stops it opening the page when a session starts editing. |
 | `MC_CODE_ROOT` | `~/code` | Folder whose git repos the Projects button lists. |
 | `MC_NARRATOR` | `auto` | `auto` uses Ollama if it's running, otherwise the `claude` CLI. Or force `ollama`, `claude` or `haiku` (API key). |
 | `MC_NARRATOR_MODEL` | `qwen3-coder:30b` (Ollama), `haiku` (claude CLI), `claude-haiku-5-5` (haiku) | Model Bevo uses. |
 | `MC_OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama endpoint. |
+| `MC_ASK_MODEL` | `sonnet` | `claude` CLI model for Ask Bevo and Recap. |
+| `MC_VAULT` | `~/code/second-brain/raw` | Folder that Save to vault writes into. |
 | `ANTHROPIC_API_KEY` | none | Only read when `MC_NARRATOR=haiku`. |
 
 No Ollama? Nothing to set up: with the default `auto`, Bevo uses the `claude` CLI you're already logged into (Haiku, safe mode, no tools, nothing saved as a session). That takes about 4 s a step and counts toward your Claude plan. If no model answers, Bevo falls back to Claude's own note for that step.
+
+## Measured
+
+- Ask Bevo: p50 7.2 s, p95 9.0 s over 10 real questions (`sonnet`, 0 errors).
+- Chapter summaries for a 132-step session with the local Ollama narrator: the first in 0.8 s, all 20 in 8.1 s.
+- Steps left without a chapter label: 11.8% across the 5 latest sessions.
+- axe is clean with the picker, ask card and recap open, at 390 and 1280 px and at 200% text.
 
 ## Numbers
 

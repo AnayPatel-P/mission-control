@@ -198,3 +198,11 @@ def test_comment_apostrophes_do_not_hide_commands():
 
 def test_unclosed_quote_falls_back_to_plain_split():
     assert _segments('echo "a && rm x') == ['echo "a', "rm x"]
+
+
+def test_tests_run_through_a_shell_are_still_tests():
+    assert is_test_command('bash -c "cd x && pytest -q"')
+    assert is_test_command("sh -c 'uv run pytest' 2>&1")
+    assert is_test_command('bash -lc "npm test"')
+    assert not is_test_command('bash -c "echo pytest"')
+    assert not is_test_command('bash -c "')

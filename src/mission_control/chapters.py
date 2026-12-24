@@ -1,5 +1,6 @@
 """Label an agent's steps as Explore / Build / Test / Fix chapters. Pure rules, no I/O."""
 import re
+import shlex
 
 _IGNORED_PROMPTS = ("[Request interrupted by user", "This session is being continued from a previous conversation")
 _EXPLORE_TOOLS = {"Read", "Grep", "Glob", "WebFetch", "WebSearch"}
@@ -49,6 +50,7 @@ _RUN_WORDS = {
 }
 _RUN_GIT = {"commit", "push", "pull", "fetch", "merge", "rebase", "tag"}
 _RUN_PKG = re.compile(r"^(?:npm|pnpm|yarn)\s+(?:install|i|add|ci)\b")
+_SHELL_C = re.compile(r"^(?:bash|sh)\s+-l?c\s")
 _TEST = re.compile(
     r"^(?:uv\s+run\s+(?:--\S+\s+)*)?(?:npx\s+)?(?:"
     r"pytest|py\.test|vitest|jest|python3?\s+-m\s+pytest"
@@ -112,8 +114,19 @@ def _segments(cmd: str) -> list[str]:
     return out
 
 
+def _inner(seg: str) -> str:
+    """The script handed to `bash -c` / `sh -c`, or "" for anything else."""
+    if not _SHELL_C.match(seg):
+        return ""
+    try:
+        words = shlex.split(seg)
+    except ValueError:
+        return ""
+    return words[2] if len(words) > 2 else ""
+
+
 def is_test_command(cmd: str) -> bool:
-    return any(_TEST.match(s) for s in _segments(cmd))
+    return any(_TEST.match(s) or is_test_command(_inner(s)) for s in _segments(cmd))
 
 
 def _git_rest(words: list[str]) -> list[str]:
