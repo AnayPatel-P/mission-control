@@ -1,4 +1,4 @@
-from mission_control.chapters import chapters, is_look_command, is_test_command, phase_of
+from mission_control.chapters import _segments, chapters, is_look_command, is_test_command, phase_of
 
 
 def step(tid, tool="Read"):
@@ -183,3 +183,18 @@ def test_prompt_resets_fix_run():
     assert shape(evs) == [("test", ["t1"]), ("build", ["e1", "e2"])]
     evs = [bash("t1", "pytest"), result("t1", ok=False), prompt("[Request interrupted by user]"), edit("e1")]
     assert shape(evs) == [("test", ["t1"]), ("fix", ["e1"])]
+
+
+def test_operators_inside_quotes_do_not_split():
+    assert _segments('grep "a\\|b" f') == ['grep "a\\|b" f']
+    assert _segments("echo 'x && y'") == ["echo 'x && y'"]
+    assert ph('grep -n "^def \\|^class " a.py') == "explore"
+    assert _segments("ls \"a;b\" && rm x | wc") == ['ls "a;b"', "rm x", "wc"]
+
+
+def test_comment_apostrophes_do_not_hide_commands():
+    assert ph("# don't\nrm x\n# it's") == "build"
+
+
+def test_unclosed_quote_falls_back_to_plain_split():
+    assert _segments('echo "a && rm x') == ['echo "a', "rm x"]

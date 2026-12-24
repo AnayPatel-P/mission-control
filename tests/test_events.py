@@ -335,3 +335,21 @@ def test_clean_title_many_blocks_fast():
 
 def test_clean_title_unwraps_pasted_content():
     assert clean_title('<pasted_content id="x">Build me a CLI</pasted_content>') == "Build me a CLI"
+
+
+def test_meta_messages_are_not_prompts_but_results_are_kept():
+    import json
+
+    p = LogParser("s1", "main")
+    p.feed(_a({"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "ls"}}))
+
+    def meta(content, **extra):
+        return json.dumps({"parentUuid": "p", "isSidechain": False, "promptId": "q", "type": "user",
+                           "message": {"role": "user", "content": content}, "isMeta": True,
+                           "uuid": "u", "timestamp": "t", **extra})
+
+    assert p.feed(meta([{"type": "text", "text": "Base directory for this skill: /x"}], sourceToolUseID="z")) == []
+    assert p.feed(meta("Another Claude session sent a message: hi", origin={"kind": "peer"})) == []
+    evs = p.feed(meta([{"type": "tool_result", "tool_use_id": "a", "content": "ok"},
+                       {"type": "text", "text": "extra"}]))
+    assert [e["type"] for e in evs] == ["result"]

@@ -17,6 +17,11 @@ _GIT_BRANCH_OK = {"-a", "-r", "-v", "-vv", "--list", "--show-current"}
 _FIND_DENY = ("-delete", "-exec", "-execdir", "-fprint", "-fls", "-ok", "-fprintf")
 
 _SPLIT = re.compile(r"&&|\|\||;|\||\n")
+# Tokens that hide an operator (escape, quoted string, comment) are consumed whole; group 1 is a
+# real operator, group 2 a quote that never closes.
+_SHELL = re.compile(
+    r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|])#[^\n]*|(&&|\|\||;|\||\n)|(['"])""", re.S
+)
 _ENV = re.compile(r"^(?:[A-Za-z_]\w{0,40}=\S{0,200}\s+){1,10}")
 _ENV_CMD = re.compile(r"^env\s+(?:(?:-\S{1,20}|[A-Za-z_]\w{0,40}=\S{0,200})\s+){0,10}")
 _NOISE = re.compile(r"\s(?:\d?>\s?/dev/null|2>&1|>&2|&>\s?/dev/null)(?=\s|$)")
@@ -76,9 +81,22 @@ def _strip_heredocs(cmd: str) -> str:
     return "".join(out)
 
 
+def _split(cmd: str) -> list[str]:
+    """Split on shell operators outside quotes. Unclosed quote: split on every operator."""
+    parts, start = [], 0
+    for m in _SHELL.finditer(cmd):
+        if m.group(2):
+            return _SPLIT.split(cmd)
+        if m.group(1):
+            parts.append(cmd[start:m.start()])
+            start = m.end()
+    parts.append(cmd[start:])
+    return parts
+
+
 def _segments(cmd: str) -> list[str]:
     out = []
-    for seg in _SPLIT.split(_strip_heredocs(cmd[:_MAX_CMD])):
+    for seg in _split(_strip_heredocs(cmd[:_MAX_CMD])):
         seg = seg.strip()
         for _ in range(3):
             seg = _LOOP_LEAD.sub("", seg)

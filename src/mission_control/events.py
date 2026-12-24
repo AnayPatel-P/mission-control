@@ -156,7 +156,7 @@ class LogParser:
         ts = obj.get("timestamp") or ""
         out = []
         text = clean_title(user_text(content), 120)
-        if text:
+        if text and not obj.get("isMeta"):  # isMeta: skill text and agent messages, not typed by the person
             ev = self._base("prompt", "", ts)
             ev["text"] = text
             out.append(ev)

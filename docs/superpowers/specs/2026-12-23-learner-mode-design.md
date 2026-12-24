@@ -161,22 +161,21 @@ Before the features, split `static/app.js` (about 1,000 lines) into ES modules w
 
 `uv run python scripts/chapter_report.py 5` over the 5 most recent main sessions that have at least one step. "Unlabeled" is a step no rule matched; "other" is the share of steps that ended up in a chapter with no label at all (an unlabeled step next to a labeled one joins that chapter).
 
-| Session | Steps | Chapters | Unlabeled | In "other" chapters |
+"Before" and "after" are two runs a minute apart, around two fixes: `isMeta` messages (skill text, messages from other agents) no longer count as prompts, and a `|`, `&&` or `;` inside quotes no longer splits a command.
+
+| Session | Steps before / after | Chapters before / after | Unlabeled before / after | In "other" before / after |
 |---|---|---|---|---|
-| 29c38a4d (building this feature) | 160 | 112 | 13.1% | 0.6% |
-| 78baa2ea (scheduled research run) | 39 | 11 | 25.6% | 10.3% |
-| 5c1cdfbf (scheduled scan) | 1 | 1 | 0.0% | 0.0% |
-| 38cbeac0 (scheduled scan) | 1 | 1 | 0.0% | 0.0% |
-| 4e03bc41 (scheduled scan) | 1 | 1 | 0.0% | 0.0% |
-| **Overall** | 202 | 126 | **15.3%** | **2.5%** |
+| 29c38a4d (building this feature) | 167 / 167 | 115 / 80 | 14.4% / 7.2% | 0.6% / 0.0% |
+| 78baa2ea (scheduled research run) | 39 / 39 | 11 / 6 | 25.6% / 25.6% | 10.3% / 0.0% |
+| a823100d (short, still running) | 10 / 12 | 5 / 5 | 30.0% / 33.3% | 0.0% / 0.0% |
+| 5c1cdfbf (scheduled scan) | 1 / 1 | 1 / 1 | 0.0% / 0.0% | 0.0% / 0.0% |
+| 38cbeac0 (scheduled scan) | 1 / 1 | 1 / 1 | 0.0% / 0.0% | 0.0% / 0.0% |
+| **Overall** | 218 / 220 | 133 / 93 | **17.0% / 11.8%** | **2.3% / 0.0%** |
 
-Overall is under the 25% target. The research run alone is just over it (10 of 39 steps). Three of the five sessions have a single step, so the number rests on the first two.
+Overall is under the 25% target. Two sessions on their own are over it (the research run and the short one).
 
-Clear mislabels and weak spots seen by reading the steps:
+Weak spots still there, seen by reading the steps:
 
-- **Text the person never typed shows as "You asked".** Skill instructions and messages from other agents are logged as user messages (marked `isMeta`), and the parser turns them into prompts. Each one also starts a new chapter, which is most of why the first session has 112 chapters for 160 steps. This is the biggest problem.
-- **A `|` inside quotes splits a command.** `grep -n "^def \|^class " a.py` is read as two commands, the second unknown, so a plain search stays unlabeled. This is the most common cause of unlabeled steps.
 - A variable set to a quoted path with spaces (`D="/a b"; ls "$D"`) is not skipped, so the command stays unlabeled.
 - A script that edits files from inside a heredoc (`uv run python - <<EOF`) is labeled Run, not Build.
 - Appending a note to a progress file is labeled Build, which is right by the rule but reads as bookkeeping.
-
