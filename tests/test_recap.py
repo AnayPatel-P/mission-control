@@ -39,9 +39,9 @@ def test_collect_and_input_mask():
     files, results = collect(ev)
     assert files == [{"path": "/a.py", "added": 5, "removed": 1}] and len(results) == 2
     text = recap_input("T sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789", [{"key": "k", "phase": "build", "steps": []}],
-                       {"k": "Made it."}, results, files, [{"term": "API", "meaning": "a door"}], [{"question": "why?"}])
+                       {"k": "Made it."}, results, files, [{"term": "API", "meaning": "a door"}], [{"question": "why?", "text": "Because tests."}])
     assert "1 passed, 1 failed, 0 stopped" in text and "Last failing command: pytest" in text
-    assert "/a.py +5 -1" in text and "Made it." in text and "API: a door" in text and "why?" in text
+    assert "/a.py +5 -1" in text and "Made it." in text and "API: a door" in text and "- Q: why?\n  A: Because tests." in text
     assert "abcdefghijklmnop" not in text
 
 

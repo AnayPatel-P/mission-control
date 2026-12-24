@@ -5,6 +5,7 @@ import { cancel, show, onLive, ingest, renderTimeline, renderControls } from "./
 import { renderNudge } from "./nudge.js";
 import { leaveBrowse } from "./projects.js";
 import { addTerms, resetTerms } from "./glossary.js";
+import { tellLevel } from "./level.js";
 
 // ---------- chrome ----------
 
@@ -356,6 +357,7 @@ export function openStream() {
   let dropped = false;
   es.onerror = () => { dropped = true; };
   es.onopen = () => {
+    if (dropped) tellLevel(); // a restarted server is back at its default level
     if (dropped && S.tab && !S.browse) { // fill any gap left while disconnected
       dropped = false;
       selectTab(S.tab.sid, S.tab.agent);

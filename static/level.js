@@ -12,7 +12,7 @@ function paint() {
   }
 }
 
-function tell() {
+export function tellLevel() {
   postJSON("/api/level", { level: S.level }).catch(() => {});
 }
 
@@ -23,7 +23,7 @@ function choose(lvl, focus) {
   try { localStorage.setItem("mc.level", lvl); } catch { /* storage blocked: the choice lasts until reload */ }
   paint();
   if (focus) btns.find((b) => b.dataset.level === lvl).focus();
-  if (changed) tell();
+  if (changed) tellLevel();
 }
 
 $("level").addEventListener("click", (e) => {
@@ -38,4 +38,4 @@ $("level").addEventListener("keydown", (e) => {
 });
 
 paint();
-tell();
+tellLevel();

@@ -88,7 +88,9 @@ def recap_input(title: str, chapters: list[dict], summaries: dict[str, str], res
     out += ["", "Words:"] + [f"- {t.get('term')}: {t.get('meaning')}" for t in terms]
     if not terms:
         out.append("- (none)")
-    out += ["", "Viewer's questions:"] + [f"- {a.get('question')}" for a in asks]
+    out += ["", "Viewer's questions:"]
+    for a in asks:
+        out += [f"- Q: {(a.get('question') or '')[:300]}", f"  A: {(a.get('text') or '')[:600]}"]
     if not asks:
         out.append("- (none)")
     return mask_text("\n".join(out))
