@@ -439,9 +439,13 @@ def create_app(
             # request.is_disconnected() never sees it behind the guard middleware.
             gone = asyncio.create_task(request.receive())
             try:
-                await asyncio.wait([job, gone], return_when=asyncio.FIRST_COMPLETED)
-                if gone.done():
-                    return Response(status_code=204)  # nothing to save
+                while True:
+                    await asyncio.wait([job, gone], return_when=asyncio.FIRST_COMPLETED)
+                    if not gone.done():
+                        break
+                    if gone.result()["type"] == "http.disconnect":
+                        return Response(status_code=204)  # nothing to save
+                    gone = asyncio.create_task(request.receive())  # anything else: keep waiting
             finally:
                 gone.cancel()
                 job.cancel()  # no-op once it has finished

@@ -947,3 +947,27 @@ def test_endpoint_guards(tmp_path, path, body):
     with served(tmp_path) as (c, key, _, ORIGIN):
         assert c.post(path, headers=ORIGIN, json=body).status_code == 403  # no key
         assert c.post(f"{path}?key={key}", headers={"Origin": "http://evil.test"}, json=body).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_ask_only_a_disconnect_stops_the_answer(tmp_path, monkeypatch):
+    import asyncio as aio
+    import inspect
+    from mission_control import narrator
+
+    async def fake(system, user, model, timeout):
+        await aio.sleep(0.05)
+        return "Kept."
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(narrator, "run_claude", fake)
+    app, _, _ = make(tmp_path)
+    ask_bevo = next(r.endpoint for r in app.routes if getattr(r, "path", "") == "/api/ask")
+    body = inspect.signature(ask_bevo).parameters["body"].annotation(session_id="s1", question="q", level="dev")
+
+    class Req:
+        messages = [{"type": "http.request", "body": b""}]
+
+        async def receive(self):
+            return self.messages.pop() if self.messages else await aio.Event().wait()
+
+    assert (await ask_bevo(body, Req()))["answer"] == "Kept."
