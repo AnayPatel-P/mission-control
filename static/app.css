@@ -100,8 +100,8 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: .55; }
 /* nudge + robot */
 .foot { position: relative; display: flex; align-items: flex-end; gap: 12px; padding: 8px 14px 10px; border-top: 1px solid var(--line); }
 .talk { flex: 1; min-width: 0; margin: 0; }
-.talk-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.talk input { flex: 1 1 10rem; min-width: min(10rem, 100%); min-height: var(--hit); background: var(--bg-deep); border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--text-hi); padding: 6px 10px; font-size: 0.75rem; }
+.talk-row { display: flex; flex-wrap: nowrap; gap: 6px; }
+.talk input { flex: 1 1 10rem; min-width: 0; min-height: var(--hit); background: var(--bg-deep); border: 1px solid var(--border); border-radius: var(--r-lg); color: var(--text-hi); padding: 6px 10px; font-size: 0.75rem; }
 .talk input::placeholder { color: var(--muted); }
 .talk button { background: var(--go); border: 0; color: #fff; border-radius: var(--r-lg); padding: 0 12px; min-height: var(--hit); font-size: 0.75rem; transition: transform 120ms var(--ease-out); }
 .talk button:active:not(:disabled) { transform: scale(.97); }
@@ -195,7 +195,9 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: .55; }
 .mark.bad { color: var(--del); }
 .mark.stop { color: var(--muted); font-weight: 400; font-style: italic; }
 .log-res { display: flex; gap: 6px; align-items: baseline; margin: -2px 6px 4px calc(2.2em + 12px); font-size: 0.75rem; min-width: 0; }
-.log-err { min-width: 0; color: var(--muted); font-family: var(--mono); font-size: 0.6875rem; overflow-wrap: anywhere; }
+.log-res, .log-out summary { flex-wrap: wrap; }
+.log-res:has(.log-out[open]) { margin-left: 6px; } /* open output gets the whole column */
+.log-err { order: 1; flex-basis: 100%; min-width: 0; color: var(--muted); font-family: var(--mono); font-size: 0.6875rem; overflow-wrap: anywhere; }
 .log-fail { flex: none; color: var(--del); font-size: 0.6875rem; }
 .log-out { min-width: 0; flex: 1; }
 .log-out summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; list-style: none; }
@@ -263,6 +265,8 @@ button:disabled, input:disabled { cursor: not-allowed; opacity: .55; }
   .stat { margin-left: 0; white-space: normal; }
   .time { flex-wrap: wrap; }
   .bar { flex-basis: 100%; order: 5; }
+  .talk-row { flex-wrap: wrap; }
+  .talk input { min-width: min(10rem, 100%); }
 }
 
 @media (prefers-reduced-motion: reduce) {

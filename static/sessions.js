@@ -6,6 +6,7 @@ import { renderNudge } from "./nudge.js";
 import { leaveBrowse } from "./projects.js";
 import { addTerms, resetTerms } from "./glossary.js";
 import { tellLevel } from "./level.js";
+import { putAsk } from "./story.js";
 
 // ---------- chrome ----------
 
@@ -331,8 +332,7 @@ export async function selectTab(sid, agent) {
   addTerms((hist.explanations || []).filter((r) => r.kind === "terms" && (r.agent_id || "main") === agent));
   for (const r of hist.explanations || []) { // "You asked" lines under their step in the Story
     if (r.kind === "ask" && r.tool_use_id && r.question && r.text && (r.agent_id || "main") === agent) {
-      if (!S.asks.has(r.tool_use_id)) S.asks.set(r.tool_use_id, []);
-      S.asks.get(r.tool_use_id).push({ question: r.question, text: r.text });
+      putAsk(r.tool_use_id, r.question, r.text);
     }
   }
   S.loading = false;

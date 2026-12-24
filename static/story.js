@@ -17,10 +17,16 @@ const opened = new Set(); // "sid|tid" of failure outputs the viewer expanded
 // An Ask Bevo answer about a step; it shows under that step if the tab is still open (else on return, from history).
 export function addAsk(sid, agent, tid, question, text) {
   if (S.tab?.sid !== sid || S.tab?.agent !== agent) return;
-  if (!S.asks.has(tid)) S.asks.set(tid, []);
-  S.asks.get(tid).push({ question, text });
+  putAsk(tid, question, text);
   askVer++;
   renderLog();
+}
+
+// The same question about the same step shows once, with its latest answer.
+export function putAsk(tid, question, text) {
+  const q = question.toLowerCase();
+  const rest = (S.asks.get(tid) || []).filter((x) => x.question.toLowerCase() !== q);
+  S.asks.set(tid, [...rest, { question, text }]);
 }
 
 const answered = new Map(); // "sid|tid" -> bubble, so an answer that lands after a tab switch shows on return
@@ -40,7 +46,7 @@ async function askExplain(it) {
     const body = await r.json().catch(() => ({}));
     if (r.ok && body.text) {
       answered.set(key, { type: "bubble", session_id: tab.sid, agent_id: tab.agent, tool_use_id: it.tid, text: body.text, terms: body.terms || [] });
-      if (S.tab?.sid === tab.sid) addTerms(body.terms);
+      if (S.tab?.sid === tab.sid && S.tab.agent === tab.agent) addTerms(body.terms);
     } else if (r.status === 404) {
       msg = "This step isn't in the session anymore.";
     } else {
@@ -89,8 +95,8 @@ function stepRow(it, i, btns) {
     }
     li.append(res);
   }
-  (S.asks.get(it.tid) || []).forEach((q, n) => {
-    const key = `ask|${S.tab.sid}|${it.tid}|${n}`;
+  (S.asks.get(it.tid) || []).forEach((q) => {
+    const key = `ask|${S.tab.sid}|${it.tid}|${q.question.toLowerCase()}`;
     const d = el("details", "log-asked");
     d.open = opened.has(key);
     d.addEventListener("toggle", () => (d.open ? opened.add(key) : opened.delete(key)));

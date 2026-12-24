@@ -321,7 +321,7 @@ export function makeCard(title, base, onClose) {
     wait.hidden = true;
     send.disabled = false;
     if (r.answer != null) {
-      if (S.tab?.sid === body.session_id) addTerms(r.terms);
+      if (S.tab?.sid === body.session_id && S.tab.agent === body.agent_id) addTerms(r.terms);
       card.turns.push({ q: question, a: r.answer.slice(0, 4000) });
       thread.append(el("p", "ask-a", r.answer));
       if (body.tool_use_id) addAsk(body.session_id, body.agent_id, body.tool_use_id, question, r.answer);

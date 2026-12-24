@@ -111,7 +111,7 @@ export function ingest(ev, live) {
   const tid = ev.tool_use_id || "";
   if (ev.type === "bubble") {
     if (tid) S.bubbles.set(tid, ev);
-    addTerms(ev.terms);
+    if ((ev.agent_id || "main") === S.tab.agent) addTerms(ev.terms);
     if (live) renderLog();
     if (live) {
       const idx = S.items.findIndex((x) => x.tid === tid);
