@@ -8,17 +8,24 @@ let md = "";
 let sid = "";
 let key = ""; // the recap the panel is showing
 
+// One line of recap text as nodes: **bold** becomes <strong>, everything else stays plain text.
+function inline(tag, text) {
+  const node = el(tag);
+  text.split(/\*\*(.+?)\*\*/).forEach((part, i) => { if (part) node.append(i % 2 ? el("strong", null, part) : part); });
+  return node;
+}
+
 function render(text) {
   const body = $("recap-body");
   body.replaceChildren();
   let ul = null, para = [];
-  const flush = () => { if (para.length) body.append(el("p", null, para.join(" "))); para = []; };
+  const flush = () => { if (para.length) body.append(inline("p", para.join(" "))); para = []; };
   for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
     const line = raw.trimEnd();
     const h = line.match(/^#{1,6}\s+(.*)$/);
     const li = line.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)$/);
-    if (h) { flush(); ul = null; body.append(el("h3", null, h[1])); }
-    else if (li) { flush(); if (!ul) { ul = el("ul"); body.append(ul); } ul.append(el("li", null, li[1])); }
+    if (h) { flush(); ul = null; body.append(inline("h3", h[1].replace(/\*\*/g, ""))); }
+    else if (li) { flush(); if (!ul) { ul = el("ul"); body.append(ul); } ul.append(inline("li", li[1])); }
     else if (!line.trim()) { flush(); ul = null; }
     else { ul = null; para.push(line.trim()); }
   }

@@ -63,6 +63,13 @@ def collect(events: list[dict]) -> tuple[list[dict], list[dict]]:
     results = [{"command": cmds.get(e.get("tool_use_id"), ""), "ok": e.get("ok"), "stopped": bool(e.get("stopped")),
                 "exit_code": e.get("exit_code")}
                for e in events if e.get("type") == "result" and e.get("tool_use_id") in cmds]
+    # Show paths relative to the folder the edited files share: shorter, no home path,
+    # and a full path with digits in it reads as a secret to mask_text.
+    dirs = [p.rsplit("/", 1)[0] for p in files]
+    root = os.path.commonpath(dirs) if dirs and all(d.startswith("/") for d in dirs) else ""
+    for f in files.values():
+        if root and root != "/":
+            f["path"] = os.path.relpath(f["path"], root)
     return list(files.values()), results
 
 

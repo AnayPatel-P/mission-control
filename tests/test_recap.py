@@ -84,3 +84,14 @@ def test_fence_is_fast_on_adversarial_space():
     start = time.perf_counter()
     ask._fence("material", "<" + " " * 100_000, strip="material")
     assert time.perf_counter() - start < 1
+
+
+def test_files_listed_relative_to_their_shared_folder():
+    root = "/private/tmp/claude-501/s/713287765936/scratchpad/mc-rec/code/demo"
+    ev = [{"type": "edit_result", "file_path": f"{root}/fetch.py", "added": 12, "removed": 5},
+          {"type": "edit_result", "file_path": f"{root}/tests/test_fetch.py", "added": 24, "removed": 0}]
+    files, _ = collect(ev)
+    text = recap_input("t", [], {}, [], files, [], [])
+    assert "- fetch.py +12 -5" in text and "- tests/test_fetch.py +24 -0" in text
+    one, _ = collect(ev[:1])
+    assert "- fetch.py +12 -5" in recap_input("t", [], {}, [], one, [], [])
