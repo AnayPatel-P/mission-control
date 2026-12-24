@@ -6,7 +6,7 @@ There is also a nudge box: type a message and a hook delivers it to the session 
 
 The **Projects** button lists every git repo in your code folder and lets you read any file in it, read-only. It only shows files git tracks, so ignored files like `.env` never appear, and file contents go through the same secret masking.
 
-![Mission Control replaying an edit, with Bevo explaining it and the Story panel open](docs/screenshots/mission-control.png)
+![Mission Control on a demo session: chapters in the timeline, Bevo explaining line 13, and the Story panel with each step explained](docs/screenshots/mission-control.png)
 
 ## Learning from a session
 
