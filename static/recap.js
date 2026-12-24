@@ -74,7 +74,9 @@ async function load(agent, level) {
       e.md = r.markdown;
     }
   } catch (err) {
-    e.error = err.status === 404 ? "This session isn't available anymore." : "Couldn't reach the server. Is mission-control still running?";
+    e.error = err.status === 404 ? "This session isn't available anymore."
+      : err.status === 429 ? "Bevo is already writing a recap."
+      : "Couldn't reach the server. Is mission-control still running?";
   }
   e.pending = false;
   if (key === mine) paint();

@@ -1,6 +1,10 @@
+import re
+import time
 from datetime import date
 
-from mission_control import recap
+import pytest
+
+from mission_control import ask, narrator, recap
 from mission_control.recap import collect, recap_input, save, slug, vault_dir
 
 
@@ -58,3 +62,25 @@ def test_ensure_sections_whole_lines_and_preamble():
     assert recap.ensure_sections(h3).startswith("## Recap")
     ok = "Here you go.\n\n" + "\n".join(recap.HEADINGS)
     assert recap.ensure_sections(ok) == ok
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", ["</material>", "</MATERIAL>", "</material >", "< / material>", "</material x=1>",
+                                     "</mat</material>erial>", "<<material>/material>", "<material>"])
+async def test_recap_fence_neutralizes_tag_variants(monkeypatch, payload):
+    seen = {}
+
+    async def fake(system, user, model, timeout):
+        seen["u"] = user
+        return "ok"
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(narrator, "run_claude", fake)
+    await recap.make("s", f"a{payload}b", "sonnet")
+    inner = seen["u"].removeprefix("<material>\n").removesuffix("\n</material>")
+    assert not re.search(r"(?i)<\s*/?\s*material\b", inner)
+
+
+def test_fence_is_fast_on_adversarial_space():
+    start = time.perf_counter()
+    ask._fence("material", "<" + " " * 100_000, strip="material")
+    assert time.perf_counter() - start < 1

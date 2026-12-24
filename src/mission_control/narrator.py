@@ -17,6 +17,7 @@ _INTRO = (
     "1. What it just did, starting with a past-tense verb.\n"
     "2. Why, taken from Claude's note when there is one.\n"
     "You see the step, not its result: never say what it found, printed or whether it passed. "
+    "Don't describe a command's outcome or call it a problem unless the note says so. "
     "Only say what the step or the note shows. Never guess what a name means: if the why is unclear, "
     "say what this lets Claude do next. No file paths, no markdown, no greeting, no 'I'.\n"
 )
@@ -37,7 +38,9 @@ _SUMMARY_INTRO = (
     "You sum up one chapter of an AI coding assistant's (Claude Code) work for someone watching it. "
     "Write ONE sentence, 30 words at most: what this stretch of work did and how it went "
     "(when the results show a failure, say so and whether it got fixed). "
-    "Only say what the steps, notes and results show. No file paths, no markdown, no greeting, no 'I'.\n"
+    "Only say what the steps, notes and results show. "
+    "Only say a step failed or passed when its line says so; for 'outcome not shown', say nothing about how it went. "
+    "No file paths, no markdown, no greeting, no 'I'.\n"
 )
 
 
@@ -88,12 +91,20 @@ def _summary_message(chapter: dict, steps: list[dict]) -> str:
                 outcome = "stopped" if res.get("stopped") else "passed" if res.get("ok") else "failed"
                 tail = (res.get("output_tail") or "").strip().split("\n")[-1][:150]
                 line += f" -> {outcome}" + (f" ({tail})" if tail and not res.get("ok") else "")
+            else:
+                line += " -> outcome not shown"
         elif ev.get("type") == "edit":
             line = f"{'Created' if ev.get('kind') == 'Write' else 'Edited'} {ev.get('file_path', '')}"
             if ev.get("error"):
                 line += f" -> failed ({ev['error'][:150]})"
+            elif "patch" not in ev:
+                line += " -> outcome not shown"
         else:
             line = f"{STEP_WORDS.get(ev.get('tool', ''), 'looked something up')}: {(ev.get('detail') or '')[:150]}"
+            if ev.get("error"):
+                line += f" -> failed ({ev['error'][:150]})"
+            elif not ev.get("result"):
+                line += " -> outcome not shown"
         out.append(f"- {line}" + (f" | note: {note}" if note else ""))
     if len(steps) > MAX_SUMMARY_STEPS:
         out.append(f"- ... and {len(steps) - MAX_SUMMARY_STEPS} more steps")

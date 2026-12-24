@@ -374,3 +374,13 @@ async def test_run_claude_reaps_process_on_timeout(monkeypatch):
     with pytest.raises(asyncio.TimeoutError):
         await nm.run_claude("S", "u", "sonnet", 0.05)
     assert got == {"killed": True, "waited": True}
+
+
+def test_summary_message_marks_unknown_outcomes():
+    from mission_control.narrator import _summary_message
+    chapter = {"phase": "helper", "steps": ["t1"]}
+    msg = _summary_message(chapter, [{"type": "step", "tool_use_id": "t1", "tool": "Agent", "detail": "review"}])
+    assert "- handed a sub-task to a helper agent: review -> outcome not shown" in msg
+    msg = _summary_message(chapter, [{"type": "bash", "command": "ls"},
+                                     {"type": "edit", "file_path": "/a", "patch": []}])
+    assert "Ran: ls -> outcome not shown" in msg and "Edited /a\n" not in msg and msg.endswith("Edited /a")

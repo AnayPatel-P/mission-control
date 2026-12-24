@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -397,7 +397,8 @@ def create_app(
             step["patch"] = [{"lines": [f"-{x}" for x in (step.get("old_text") or "").split("\n") if x]
                               + [f"+{x}" for x in (step.get("new_text") or "").split("\n") if x]}]
         terms: list[dict] = []
-        text = mask_text(await narrator.explain(step, body.level, terms))
+        async with explain_slots:
+            text = mask_text(await narrator.explain(step, body.level, terms))
         if not text:
             raise HTTPException(503, "Bevo couldn't explain this step right now.")
         terms = [{"term": mask_text(t["term"]), "meaning": mask_text(t["meaning"])} for t in terms]
@@ -421,18 +422,32 @@ def create_app(
         history: list[AskTurn] = Field(default_factory=list, max_length=3)
 
     ask_lock = asyncio.Lock()  # per app: one ask in flight
+    recap_lock = asyncio.Lock()  # and one recap
+    explain_slots = asyncio.Semaphore(SUMMARY_CONCURRENCY)  # extra Explain clicks queue
 
     @app.post("/api/ask")
-    async def ask_bevo(body: AskIn):
+    async def ask_bevo(body: AskIn, request: Request):
         if ask_lock.locked():
             raise HTTPException(429, "Bevo is answering another question.")
         async with ask_lock:
             events = await asyncio.to_thread(watcher.agent_events, body.session_id, body.agent_id)
             saved = await asyncio.to_thread(explanations.load, home, body.session_id)
             context = ask.build_context(events, body.tool_use_id, body.file_path, body.lines, saved)
+            job = asyncio.create_task(ask.answer(ask.system_prompt(body.level), context, body.question,
+                                                 [t.model_dump() for t in body.history], ask.model()))
+            # The body is read, so the next message is the disconnect (the viewer pressed Stop).
+            # request.is_disconnected() never sees it behind the guard middleware.
+            gone = asyncio.create_task(request.receive())
             try:
-                text = await ask.answer(ask.system_prompt(body.level), context, body.question,
-                                        [t.model_dump() for t in body.history], ask.model())
+                await asyncio.wait([job, gone], return_when=asyncio.FIRST_COMPLETED)
+                if gone.done():
+                    return Response(status_code=204)  # nothing to save
+            finally:
+                gone.cancel()
+                job.cancel()  # no-op once it has finished
+                await asyncio.wait([job, gone])  # run_claude kills the process before the lock is freed
+            try:
+                text = job.result()
             except ask.AskUnavailable:
                 return {"error": "unavailable", "message": ask.UNAVAILABLE}
             except ask.AskTimeout:
@@ -455,6 +470,12 @@ def create_app(
     async def make_recap(session_id: str, body: RecapIn):
         if not re.fullmatch(ID_RE, session_id):
             raise HTTPException(404)
+        if recap_lock.locked():
+            return JSONResponse({"error": "busy", "message": "Bevo is already writing a recap."}, status_code=429)
+        async with recap_lock:
+            return await write_recap(session_id, body)
+
+    async def write_recap(session_id: str, body: RecapIn):
         events = await asyncio.to_thread(watcher.agent_events, session_id, body.agent_id)
         if not events:
             raise HTTPException(404)
@@ -462,8 +483,9 @@ def create_app(
         chs = await asyncio.to_thread(chapters.chapters, events)
         summaries = {r["chapter_key"]: r["text"] for r in saved
                      if r.get("kind") == "chapter" and r.get("chapter_key") and r.get("text")}
-        terms = list({r["term"]: r for r in saved if r.get("kind") == "terms" and r.get("term")}.values())
-        asks = [r for r in saved if r.get("kind") == "ask" and r.get("question")]
+        mine = [r for r in saved if (r.get("agent_id") or "main") == body.agent_id]
+        terms = list({r["term"]: r for r in mine if r.get("kind") == "terms" and r.get("term")}.values())
+        asks = [r for r in mine if r.get("kind") == "ask" and r.get("question")]
         files, results = recap.collect(events)
         material = recap.recap_input(_title(session_id), chs, summaries, results, files, terms, asks)
         try:

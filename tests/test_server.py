@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import httpx
+import pytest
 import uvicorn
 
 from mission_control import cli, inbox
@@ -833,3 +834,116 @@ def test_recap_save_empty_slug_title(tmp_path, monkeypatch):
         r = c.post(f"/api/recap/save?key={key}", headers=ORIGIN, json={"session_id": "s2", "markdown": "m"})
         p = Path(r.json()["path"])
         assert p.parent == vault / "mission-control" and p.name == f"{date.today()}-session.md"
+
+
+def test_ask_disconnect_cancels_and_saves_nothing(tmp_path, monkeypatch):
+    import asyncio as aio
+    from mission_control import narrator
+    state = {"calls": 0, "cancelled": 0}
+
+    async def slow(system, user, model, timeout):
+        state["calls"] += 1
+        if state["calls"] > 1:
+            return "Second."
+        try:
+            await aio.sleep(30)
+        except aio.CancelledError:
+            state["cancelled"] += 1
+            raise
+        return "Too late."
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(narrator, "run_claude", slow)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        url = f"{c.base_url}/api/ask?key={key}"
+        body = {"session_id": "s1", "question": "q", "level": "dev"}
+        with pytest.raises(httpx.ReadTimeout):  # the viewer pressed Stop: the connection closes
+            httpx.post(url, headers=ORIGIN, json=body, timeout=0.5)
+        assert wait_for(lambda: state["cancelled"] == 1)
+        r = c.post(f"/api/ask?key={key}", headers=ORIGIN, json={**body, "question": "again"})
+        assert r.status_code == 200 and r.json()["answer"] == "Second."  # lock free
+    saved = (tmp_path / "home" / "explanations" / "s1.jsonl").read_text()
+    assert "Second." in saved and "Too late." not in saved and '"question": "q"' not in saved
+
+
+def test_explain_calls_are_capped_at_two(tmp_path):
+    import asyncio as aio
+    now = {"n": 0, "max": 0, "total": 0}
+
+    async def handler(req):
+        if "+x = 2" not in req.content.decode():
+            return httpx.Response(200, json={"message": {"content": "Other."}})
+        now["n"] += 1
+        now["total"] += 1
+        now["max"] = max(now["max"], now["n"])
+        await aio.sleep(0.3)
+        now["n"] -= 1
+        return httpx.Response(200, json={"message": {"content": "Words."}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with served(tmp_path, narrator_client=client) as (c, key, _, ORIGIN):
+        body = {"session_id": "s1", "agent_id": "main", "tool_use_id": "tu1", "level": "dev"}
+        codes = []
+        threads = [threading.Thread(target=lambda: codes.append(
+            c.post(f"/api/explain?key={key}", json=body, headers=ORIGIN, timeout=10).status_code)) for _ in range(5)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        assert codes == [200] * 5 and now["max"] == 2
+
+
+def test_recap_second_concurrent_gets_429(tmp_path, monkeypatch):
+    import asyncio as aio
+    from mission_control import narrator
+    gate = threading.Event()
+    calls = []
+
+    async def slow(system, user, model, timeout):
+        calls.append(1)
+        while not gate.is_set():
+            await aio.sleep(0.02)
+        return "Done."
+    monkeypatch.setattr(narrator, "_claude_bin", lambda: "/bin/claude")
+    monkeypatch.setattr(narrator, "run_claude", slow)
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        url = f"/api/sessions/s1/recap?key={key}"
+        first = []
+        t = threading.Thread(target=lambda: first.append(c.post(url, headers=ORIGIN, json={"level": "dev"}, timeout=10)))
+        t.start()
+        assert wait_for(lambda: calls)
+        r = c.post(url, headers=ORIGIN, json={"level": "dev"})
+        gate.set()
+        t.join(10)
+        assert r.status_code == 429 and r.json() == {"error": "busy", "message": "Bevo is already writing a recap."}
+        assert first[0].status_code == 200
+        assert c.post(url, headers=ORIGIN, json={"level": "dev"}).status_code == 200  # released
+
+
+def test_helper_recap_leaves_out_main_asks_and_terms(tmp_path, monkeypatch):
+    from mission_control.explanations import append
+    seen = _recap_reply(monkeypatch, "x")
+    home = tmp_path / "home"
+    for aid, word in (("main", "mainword"), ("a1", "helperword")):
+        append(home, "s1", {"kind": "terms", "agent_id": aid, "level": "dev", "term": word, "meaning": "m", "ts": 1})
+        append(home, "s1", {"kind": "ask", "agent_id": aid, "level": "dev", "question": word + "?", "text": "a", "ts": 1})
+    app, key, log = make(tmp_path)
+    sub = log.parent / "s1" / "subagents"
+    sub.mkdir(parents=True, exist_ok=True)
+    shutil.copy(FIX / "subagent.jsonl", sub / "agent-a1.jsonl")
+    from fastapi.testclient import TestClient
+    with TestClient(app, base_url=f"http://127.0.0.1:{PORT}") as c:
+        r = c.post(f"/api/sessions/s1/recap?key={key}", headers={"Origin": f"http://127.0.0.1:{PORT}"},
+                   json={"level": "dev", "agent_id": "a1"})
+        assert r.status_code == 200
+    assert "helperword:" in seen[0][1] and "helperword?" in seen[0][1] and "mainword" not in seen[0][1]
+
+
+@pytest.mark.parametrize("path,body", [
+    ("/api/ask", {"session_id": "s1", "question": "q", "level": "dev"}),
+    ("/api/explain", {"session_id": "s1", "tool_use_id": "tu1", "level": "dev"}),
+    ("/api/recap/save", {"session_id": "s1", "markdown": "m"}),
+])
+def test_endpoint_guards(tmp_path, path, body):
+    with served(tmp_path) as (c, key, _, ORIGIN):
+        assert c.post(path, headers=ORIGIN, json=body).status_code == 403  # no key
+        assert c.post(f"{path}?key={key}", headers={"Origin": "http://evil.test"}, json=body).status_code == 403

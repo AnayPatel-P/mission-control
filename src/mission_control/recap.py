@@ -111,7 +111,7 @@ def ensure_sections(text: str) -> str:
 async def make(system: str, material: str, model: str) -> str:
     if not narrator._claude_bin():
         raise ask.AskUnavailable(ask.UNAVAILABLE)
-    user = f"<material>\n{material.replace('</material>', '')}\n</material>"
+    user = ask._fence("material", material, strip="material")
     try:
         text = await narrator.run_claude(system, user, model, ask.TIMEOUT)
     except TimeoutError as e:

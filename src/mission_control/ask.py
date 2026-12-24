@@ -36,13 +36,11 @@ class AskTimeout(Exception):
     pass
 
 
-_FENCE_TAG = re.compile(r"(?i)<\s*/?\s*(context|turn)\b[^>]*>")
-
-
-def _fence(tag: str, text: str) -> str:
+def _fence(tag: str, text: str, strip: str = "context|turn") -> str:
+    fence_tag = rf"(?i)<\s*(?:/\s*)?(?:{strip})\b[^>]*>"  # one way to match the spaces: no backtracking blowup
     prev = None
     while prev != text:  # repeat: removing one tag can join the pieces of another
-        prev, text = text, _FENCE_TAG.sub("", text)
+        prev, text = text, re.sub(fence_tag, "", text)
     return f"<{tag}>\n{text}\n</{tag}>"
 
 
